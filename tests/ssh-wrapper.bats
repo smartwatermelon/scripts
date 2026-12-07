@@ -946,11 +946,11 @@ EOF
   # A custom recorder that fails on the pipe-unlock invocation
   # (`'exec security -i'` as a single arg) and emits a specific
   # stderr line we can assert on.
-  recorder="${TMPDIR_T}/err-recorder"
-  log="${TMPDIR_T}/err-recorder.log"
-  cat >"${recorder}" <<EOF
+  err_recorder="${TMPDIR_T}/err-recorder"
+  err_log="${TMPDIR_T}/err-recorder.log"
+  cat >"${err_recorder}" <<EOF
 #!/usr/bin/env bash
-log="${log}"
+log="${err_log}"
 {
   printf 'CALL_ARGS:'
   for a in "\$@"; do printf ' <%s>' "\${a}"; done
@@ -972,12 +972,12 @@ for a in "\$@"; do
 done
 exit 0
 EOF
-  chmod +x "${recorder}"
-  : >"${log}"
+  chmod +x "${err_recorder}"
+  : >"${err_log}"
 
   OP_FAKE_MODE=success OP_FAKE_VALUE="pw" \
     SSH_CONFIG_PATH="${kc_config}" \
-    SSH_WRAPPER_REAL_SSH="${recorder}" \
+    SSH_WRAPPER_REAL_SSH="${err_recorder}" \
     PATH="${TMPDIR_T}/bin:${PATH}" \
     run "${WRAPPER}" mimolette.local
 
@@ -999,8 +999,8 @@ EOF
   _setup_kc_recorder
 
   # Build a fixture with BOTH # op: and # op-keychain on the same host.
-  kc_config="${TMPDIR_T}/kc-config-both"
-  cat >"${kc_config}" <<'EOF'
+  both_config="${TMPDIR_T}/kc-config-both"
+  cat >"${both_config}" <<'EOF'
 Host mimolette.local
     # op: OP_SERVICE_ACCOUNT_TOKEN=op://Automation/svc/token
     # op-keychain: op://Personal/MIMOLETTE/password
@@ -1008,7 +1008,7 @@ EOF
 
   unset OP_SERVICE_ACCOUNT_TOKEN
   OP_FAKE_MODE=vault_scoped OP_FAKE_VALUE="pw-or-token" \
-    SSH_CONFIG_PATH="${kc_config}" \
+    SSH_CONFIG_PATH="${both_config}" \
     SSH_WRAPPER_REAL_SSH="${recorder}" \
     PATH="${TMPDIR_T}/bin:${PATH}" \
     run "${WRAPPER}" mimolette.local
@@ -1181,7 +1181,7 @@ EOF
 }
 
 @test "_cm_socket_path: strips shell metacharacters from the host" {
-  result="$(SSH_WRAPPER_CM_DIR=/tmp/cmtest _cm_socket_path 'a;rm -rf /$(x)`y`')"
+  result="$(SSH_WRAPPER_CM_DIR=/tmp/cmtest _cm_socket_path "a;rm -rf /\$(x)\`y\`")"
   [[ "$(dirname "${result}")" == "/tmp/cmtest" ]]
   [[ "${result}" != *';'* ]]
   [[ "${result}" != *'$'* ]]
@@ -1273,6 +1273,39 @@ EOF
   [[ "${final_call}" == *"<mimolette.local>"* ]]
 }
 
+@test "integration (keychain): live holder past 60s is waited on, not broken" {
+  # Holder A sits on a Touch ID prompt for more than a minute. Wrapper B
+  # starts then; it must wait, not break A's lock and raise a second prompt.
+  _setup_fake_op
+  _setup_kc_recorder
+  _setup_kc_config
+  op_calls="${TMPDIR_T}/op-calls.log"
+  : >"${op_calls}"
+  mkdir -p "${SSH_WRAPPER_CM_DIR}"
+  lock="${SSH_WRAPPER_CM_DIR}/unlock-mimolette.local.sock.lock"
+  sleep 30 &
+  holder=$!
+  mkdir -p "${lock}"
+  printf '%s\n' "${holder}" >"${lock}/pid"
+  _backdate "${lock}" 120
+
+  OP_FAKE_MODE=success OP_FAKE_VALUE="pw" \
+    OP_FAKE_CALL_LOG="${op_calls}" \
+    SSH_WRAPPER_LOCK_WAIT=2 \
+    SSH_CONFIG_PATH="${kc_config}" \
+    SSH_WRAPPER_REAL_SSH="${recorder}" \
+    PATH="${TMPDIR_T}/bin:${PATH}" \
+    run "${WRAPPER}" mimolette.local
+  got="$(<"${lock}/pid")"
+  kill "${holder}" 2>/dev/null || true
+  wait "${holder}" 2>/dev/null || true
+
+  [[ "${status}" -eq 0 ]]
+  [[ "$(<"${log}")" != *"<-fNM>"* ]]
+  [[ ! -s "${op_calls}" ]]
+  [[ "${got}" == "${holder}" ]]
+}
+
 @test "_cm_lock_is_stale: fresh lock is not stale, old lock is" {
   sock="${TMPDIR_T}/age-probe.sock"
   mkdir -p "${sock}.lock"
@@ -1286,4 +1319,130 @@ EOF
 @test "_cm_lock_is_stale: absent lock is not stale" {
   run _cm_lock_is_stale "${TMPDIR_T}/no-such.sock"
   [[ "${status}" -ne 0 ]]
+}
+
+# A PID this test started and reaped, so it names no live process.
+_dead_pid() {
+  local p
+  true &
+  p=$!
+  wait "${p}" 2>/dev/null || true
+  printf '%s\n' "${p}"
+}
+
+@test "_cm_acquire_lock: records the holder PID in the lock dir" {
+  sock="${TMPDIR_T}/pid-probe.sock"
+  _cm_acquire_lock "${sock}"
+  [[ "$(<"${sock}.lock/pid")" == "${BASHPID}" ]]
+  _cm_release_lock "${sock}"
+  [[ ! -d "${sock}.lock" ]]
+}
+
+@test "_cm_lock_is_stale: live holder older than 60s is not stale" {
+  # The holder may wait on a human-paced Touch ID prompt for longer than
+  # 60s. Age alone must not break its lock while it is still running.
+  sock="${TMPDIR_T}/live-probe.sock"
+  sleep 30 &
+  holder=$!
+  mkdir -p "${sock}.lock"
+  printf '%s\n' "${holder}" >"${sock}.lock/pid"
+  _backdate "${sock}.lock" 120
+  run _cm_lock_is_stale "${sock}"
+  kill "${holder}" 2>/dev/null || true
+  wait "${holder}" 2>/dev/null || true
+  [[ "${status}" -ne 0 ]]
+}
+
+@test "_cm_lock_is_stale: lock whose holder PID is dead is stale even if fresh" {
+  sock="${TMPDIR_T}/dead-probe.sock"
+  mkdir -p "${sock}.lock"
+  _dead_pid >"${sock}.lock/pid"
+  run _cm_lock_is_stale "${sock}"
+  [[ "${status}" -eq 0 ]]
+}
+
+@test "_cm_lock_is_stale: live holder past the 10-minute ceiling is stale" {
+  # Bounds a dead holder whose PID was reused by another live process.
+  sock="${TMPDIR_T}/ceiling-probe.sock"
+  sleep 30 &
+  holder=$!
+  mkdir -p "${sock}.lock"
+  printf '%s\n' "${holder}" >"${sock}.lock/pid"
+  _backdate "${sock}.lock" 660
+  run _cm_lock_is_stale "${sock}"
+  kill "${holder}" 2>/dev/null || true
+  wait "${holder}" 2>/dev/null || true
+  [[ "${status}" -eq 0 ]]
+}
+
+@test "_cm_lock_is_stale: holder that cannot be probed falls back to the age rule" {
+  # EPERM (e.g. a sandboxed caller) must not read as "dead". The probe is
+  # stubbed, so no foreign process is signalled.
+  _cm_lock_probe() { return 2; }
+  sock="${TMPDIR_T}/eperm-probe.sock"
+  mkdir -p "${sock}.lock"
+  printf '%s\n' "${BASHPID}" >"${sock}.lock/pid"
+  run _cm_lock_is_stale "${sock}"
+  [[ "${status}" -ne 0 ]]
+  _backdate "${sock}.lock" 120
+  run _cm_lock_is_stale "${sock}"
+  [[ "${status}" -eq 0 ]]
+}
+
+@test "_cm_lock_probe: live PID is 0, dead PID is 1" {
+  run _cm_lock_probe "${BASHPID}"
+  [[ "${status}" -eq 0 ]]
+  run _cm_lock_probe "$(_dead_pid)"
+  [[ "${status}" -eq 1 ]]
+}
+
+@test "_cm_lock_is_stale: unreadable PID falls back to the age rule" {
+  sock="${TMPDIR_T}/junk-probe.sock"
+  mkdir -p "${sock}.lock"
+  printf 'not-a-pid\n' >"${sock}.lock/pid"
+  run _cm_lock_is_stale "${sock}"
+  [[ "${status}" -ne 0 ]]
+  _backdate "${sock}.lock" 120
+  run _cm_lock_is_stale "${sock}"
+  [[ "${status}" -eq 0 ]]
+}
+
+@test "_cm_acquire_lock: breaks a lock whose holder PID is dead" {
+  sock="${TMPDIR_T}/break-probe.sock"
+  mkdir -p "${sock}.lock"
+  _dead_pid >"${sock}.lock/pid"
+  _cm_acquire_lock "${sock}"
+  [[ "$(<"${sock}.lock/pid")" == "${BASHPID}" ]]
+  _cm_release_lock "${sock}"
+}
+
+@test "_cm_acquire_lock: does not break an old lock with a live holder" {
+  sock="${TMPDIR_T}/keep-probe.sock"
+  sleep 30 &
+  holder=$!
+  mkdir -p "${sock}.lock"
+  printf '%s\n' "${holder}" >"${sock}.lock/pid"
+  _backdate "${sock}.lock" 120
+  run _cm_acquire_lock "${sock}"
+  got="$(<"${sock}.lock/pid")"
+  kill "${holder}" 2>/dev/null || true
+  wait "${holder}" 2>/dev/null || true
+  [[ "${status}" -ne 0 ]]
+  [[ "${got}" == "${holder}" ]]
+}
+
+@test "_cm_release_lock: leaves a lock owned by another PID in place" {
+  # A late finisher whose lock was broken must not remove the new
+  # holder's lock by path.
+  sock="${TMPDIR_T}/other-probe.sock"
+  sleep 30 &
+  holder=$!
+  mkdir -p "${sock}.lock"
+  printf '%s\n' "${holder}" >"${sock}.lock/pid"
+  _cm_release_lock "${sock}"
+  got="$(<"${sock}.lock/pid")"
+  kill "${holder}" 2>/dev/null || true
+  wait "${holder}" 2>/dev/null || true
+  [[ -d "${sock}.lock" ]]
+  [[ "${got}" == "${holder}" ]]
 }
