@@ -380,33 +380,80 @@ _cm_master_alive() {
 #
 # `mkdir` is the lock primitive because it is atomic on every filesystem
 # and macOS ships no flock(1).
+#
+# The holder writes its PID to `<lock>/pid`. It is ${BASHPID}, not $$:
+# _unlock_remote_keychain runs inside `$( )`, so the holder is that
+# subshell, and $$ (the wrapper itself) lives on as the exec'd ssh.
 _cm_acquire_lock() {
   local sock="$1"
-  if mkdir "${sock}.lock" 2>/dev/null; then
+  if _cm_lock_create "${sock}"; then
     return 0
   fi
   # Held. If the holder died without releasing (SIGKILL, or a signal in a
   # window with no trap installed), the lock would wedge every later
-  # invocation into the wait-then-give-up path forever. Break a lock older
-  # than the master-open budget: ConnectTimeout=10 plus the unlock pipe
-  # bounds an honest holder well under 60s.
+  # invocation into the wait-then-give-up path forever. Break it only when
+  # the holder is gone (see _cm_lock_is_stale). A live holder can hold it
+  # well past 60s while it waits on the Touch ID prompt from `op read`.
   _cm_lock_is_stale "${sock}" || return 1
+  rm -f "${sock}.lock/pid"
   rmdir "${sock}.lock" 2>/dev/null || true
-  mkdir "${sock}.lock" 2>/dev/null
+  _cm_lock_create "${sock}"
 }
 
-# True when the lock dir exists and its mtime is more than 60s old.
-# `find -mmin +1` avoids depending on stat(1) flag portability.
+# mkdir the lock dir and record our PID in it. A failed PID write leaves a
+# lock with no PID, which _cm_lock_is_stale handles with the age rule.
+_cm_lock_create() {
+  local sock="$1"
+  mkdir "${sock}.lock" 2>/dev/null || return 1
+  printf '%s\n' "${BASHPID}" >"${sock}.lock/pid" 2>/dev/null || true
+  return 0
+}
+
+# Sets _CM_LOCK_PID to the PID recorded in the lock dir, or to "" when the
+# file is missing or does not hold a plain number. A global, not stdout,
+# so callers need no command substitution.
+_CM_LOCK_PID=""
+_cm_lock_pid() {
+  local sock="$1" pid=""
+  _CM_LOCK_PID=""
+  if [[ -r "${sock}.lock/pid" ]]; then
+    read -r pid <"${sock}.lock/pid" 2>/dev/null || true
+  fi
+  if [[ "${pid}" =~ ^[0-9]+$ ]]; then
+    _CM_LOCK_PID="${pid}"
+  fi
+  return 0
+}
+
+# True when the lock dir exists and its holder is gone:
+#  - with a readable PID: stale only when `kill -0` fails (holder dead),
+#    whatever the lock's age;
+#  - with no readable PID (a holder killed between mkdir and the PID
+#    write, or a lock left by an older wrapper): stale when its mtime is
+#    more than 60s old. `find -mmin +1` avoids stat(1) flag portability.
 _cm_lock_is_stale() {
   local sock="$1" hit
   [[ -d "${sock}.lock" ]] || return 1
+  _cm_lock_pid "${sock}"
+  if [[ -n "${_CM_LOCK_PID}" ]]; then
+    if kill -0 "${_CM_LOCK_PID}" 2>/dev/null; then
+      return 1
+    fi
+    return 0
+  fi
   hit="$(find "${sock}.lock" -maxdepth 0 -mmin +1 2>/dev/null)"
   [[ -n "${hit}" ]]
 }
 
+# Removes the lock only when it is ours. If a peer broke our lock and took
+# a new one, removing it by path would let a third wrapper in while that
+# peer still holds it.
 _cm_release_lock() {
   local sock="${1-}"
   [[ -n "${sock}" ]] || return 0
+  _cm_lock_pid "${sock}"
+  [[ "${_CM_LOCK_PID}" == "${BASHPID}" ]] || return 0
+  rm -f "${sock}.lock/pid"
   rmdir "${sock}.lock" 2>/dev/null || true
 }
 
@@ -531,10 +578,11 @@ _unlock_remote_keychain() {
   # it before opening -- otherwise -fNM silently declines to multiplex.
   rm -f "${sock}"
 
-  # _fetch_op installs and then CLEARS its own EXIT/INT/TERM trap for a
-  # tempfile, which wipes the lock-release trap armed above. Re-arm it
-  # immediately afterwards so the window between the op read and the
-  # master open is not left unprotected.
+  # _fetch_op sets and then clears its own EXIT/INT/TERM trap for a
+  # tempfile, but it runs inside `$( )`, so those trap changes stay in that
+  # subshell and the lock-release trap armed above is untouched. The re-arm
+  # after the call is a harmless no-op kept as a guard in case the call is
+  # ever made outside a command substitution.
   #
   # Auth-context fix: the `# op:` loop may have already exported
   # OP_SERVICE_ACCOUNT_TOKEN (so `sshd` can SendEnv it to the remote).
@@ -550,7 +598,7 @@ _unlock_remote_keychain() {
     unset OP_SERVICE_ACCOUNT_TOKEN
   fi
   pw="$(_fetch_op "${ref}" "op-keychain")" || pw_rc=$?
-  # Re-arm: _fetch_op cleared the trap we installed at lock acquisition.
+  # Re-arm (a no-op today; see the comment above the call).
   trap _keychain_cleanup EXIT INT TERM HUP
   if ((saved_token_was_set)); then
     export OP_SERVICE_ACCOUNT_TOKEN="${saved_token}"
