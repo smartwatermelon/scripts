@@ -1361,6 +1361,41 @@ _dead_pid() {
   [[ "${status}" -eq 0 ]]
 }
 
+@test "_cm_lock_is_stale: live holder past the 10-minute ceiling is stale" {
+  # Bounds a dead holder whose PID was reused by another live process.
+  sock="${TMPDIR_T}/ceiling-probe.sock"
+  sleep 30 &
+  holder=$!
+  mkdir -p "${sock}.lock"
+  printf '%s\n' "${holder}" >"${sock}.lock/pid"
+  _backdate "${sock}.lock" 660
+  run _cm_lock_is_stale "${sock}"
+  kill "${holder}" 2>/dev/null || true
+  wait "${holder}" 2>/dev/null || true
+  [[ "${status}" -eq 0 ]]
+}
+
+@test "_cm_lock_is_stale: holder that cannot be probed falls back to the age rule" {
+  # EPERM (e.g. a sandboxed caller) must not read as "dead". The probe is
+  # stubbed, so no foreign process is signalled.
+  _cm_lock_probe() { return 2; }
+  sock="${TMPDIR_T}/eperm-probe.sock"
+  mkdir -p "${sock}.lock"
+  printf '%s\n' "${BASHPID}" >"${sock}.lock/pid"
+  run _cm_lock_is_stale "${sock}"
+  [[ "${status}" -ne 0 ]]
+  _backdate "${sock}.lock" 120
+  run _cm_lock_is_stale "${sock}"
+  [[ "${status}" -eq 0 ]]
+}
+
+@test "_cm_lock_probe: live PID is 0, dead PID is 1" {
+  run _cm_lock_probe "${BASHPID}"
+  [[ "${status}" -eq 0 ]]
+  run _cm_lock_probe "$(_dead_pid)"
+  [[ "${status}" -eq 1 ]]
+}
+
 @test "_cm_lock_is_stale: unreadable PID falls back to the age rule" {
   sock="${TMPDIR_T}/junk-probe.sock"
   mkdir -p "${sock}.lock"

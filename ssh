@@ -425,29 +425,58 @@ _cm_lock_pid() {
   return 0
 }
 
-# True when the lock dir exists and its holder is gone:
-#  - with a readable PID: stale only when `kill -0` fails (holder dead),
-#    whatever the lock's age;
-#  - with no readable PID (a holder killed between mkdir and the PID
-#    write, or a lock left by an older wrapper): stale when its mtime is
-#    more than 60s old. `find -mmin +1` avoids stat(1) flag portability.
-_cm_lock_is_stale() {
-  local sock="$1" hit
-  [[ -d "${sock}.lock" ]] || return 1
-  _cm_lock_pid "${sock}"
-  if [[ -n "${_CM_LOCK_PID}" ]]; then
-    if kill -0 "${_CM_LOCK_PID}" 2>/dev/null; then
-      return 1
-    fi
+# Probes a holder PID with `kill -0` (sends no signal).
+# Returns 0 = alive, 1 = dead ("No such process"), 2 = unknown. Any other
+# failure (EPERM, e.g. from a sandboxed caller that may not signal its
+# peers, or a message in another locale) is unknown, NOT dead: treating
+# it as dead would break a live holder's lock at once.
+_cm_lock_probe() {
+  local pid="$1" err
+  if err="$(kill -0 "${pid}" 2>&1)"; then
     return 0
   fi
-  hit="$(find "${sock}.lock" -maxdepth 0 -mmin +1 2>/dev/null)"
+  [[ "${err}" == *"No such process"* ]] && return 1
+  return 2
+}
+
+# True when the lock dir's mtime is more than $2 minutes old.
+# `find -mmin` avoids depending on stat(1) flag portability.
+_cm_lock_older_than() {
+  local sock="$1" mins="$2" hit
+  hit="$(find "${sock}.lock" -maxdepth 0 -mmin "+${mins}" 2>/dev/null)"
   [[ -n "${hit}" ]]
 }
 
-# Removes the lock only when it is ours. If a peer broke our lock and took
-# a new one, removing it by path would let a third wrapper in while that
-# peer still holds it.
+# True when the lock dir exists and its holder is gone:
+#  - holder PID readable and dead: stale, whatever the lock's age;
+#  - holder PID readable and alive: stale only past a 10-minute ceiling.
+#    A holder can sit on the Touch ID prompt well past 60s, but every
+#    waiter gives up after 90s, so the ceiling costs nothing in normal
+#    use. It bounds the case where the PID of a dead holder was reused
+#    by another live process (the lock dir survives reboots), which
+#    would otherwise wedge the lock forever;
+#  - no readable PID, or a PID that cannot be probed: the 60s age rule.
+_cm_lock_is_stale() {
+  local sock="$1" rc=0
+  [[ -d "${sock}.lock" ]] || return 1
+  _cm_lock_pid "${sock}"
+  if [[ -n "${_CM_LOCK_PID}" ]]; then
+    _cm_lock_probe "${_CM_LOCK_PID}" || rc=$?
+    case "${rc}" in
+      0) _cm_lock_older_than "${sock}" 10 ;;
+      1) return 0 ;;
+      *) _cm_lock_older_than "${sock}" 1 ;;
+    esac
+    return
+  fi
+  _cm_lock_older_than "${sock}" 1
+}
+
+# Removes the lock only when it records our PID. If a peer broke our lock
+# and took a new one, removing it by path would let a third wrapper in
+# while that peer still holds it; with no PID yet, the lock may be a peer's
+# that is mid-create. If our own PID write failed, the lock is left for
+# the 60s age rule to break.
 _cm_release_lock() {
   local sock="${1-}"
   [[ -n "${sock}" ]] || return 0
