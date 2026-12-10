@@ -77,8 +77,6 @@ The `LABEL_OFF` table lists the labels that are tracked but switched off on a ho
 | `com.asiago.mount-smb-shares` | ASIAGO | on |
 | `com.andrewrich.updates` | ASIAGO | on |
 | `com.andrewrich.openai-tunnel-filesystem` | ASIAGO | on |
-| `com.andrewrich.openai-tunnel-instapaper` | ASIAGO | disabled |
-| `com.andrewrich.openai-tunnel-notes` | ASIAGO | disabled |
 | `com.asiago.break-watcher` | ASIAGO | disabled |
 | `com.asiago.disk-cleanup` | ASIAGO | on |
 | `com.asiago.disk-space-alert` | ASIAGO | on |
@@ -87,15 +85,15 @@ The `LABEL_OFF` table lists the labels that are tracked but switched off on a ho
 | `com.andrewrich.homekitmcp.stdio` | MIMOLETTE | on |
 | `com.andrewrich.notes-mcp` | MIMOLETTE | on |
 | `com.andrewrich.notes-mcp-gateway` | MIMOLETTE | on |
-| `com.tilsit.mount-nas-media` | TILSIT | on |
+| `com.andrewrich.openai-tunnel-filesystem-mimolette` | MIMOLETTE | on |
 
 A disabled label stays in the repo but must not be loaded.
 On its host, `--check` prints `OFF` when the job is not loaded, and `DRIFT` when it is loaded.
 `--install` skips it, and `--install <label>` refuses it.
 `--uninstall` still works on it.
-Three labels are disabled.
-On ASIAGO, `launchctl print-disabled` lists each of them as disabled.
-`launchctl print` finds no loaded job for any of them.
+One label is disabled: `com.asiago.break-watcher`.
+On ASIAGO, `launchctl print-disabled` lists it as disabled.
+`launchctl print` finds no loaded job for it.
 To switch one on, remove its `LABEL_OFF` entry, then run `--install <label>`.
 
 A plist with no `LABEL_HOSTS` entry is listed as `SKIP` and never touched.
@@ -103,16 +101,21 @@ A test fails if a tracked plist has no entry.
 
 Dependencies on other paths, noted so a move is not a surprise:
 
-- `openai-tunnel-filesystem` and `openai-tunnel-notes` run `~/.local/bin/openai-tunnel-client` and `~/.local/bin/openai-tunnel-notes`, links to scripts in this repo.
-  `openai-tunnel-instapaper` runs `openai-tunnel-instapaper.sh` by its repo path.
+- `openai-tunnel-filesystem` runs `~/.local/bin/openai-tunnel-client`, a link to a script in this repo.
+- `openai-tunnel-filesystem-mimolette` runs `~/.local/share/filesystem-mimolette/tunnel-client`, which no repo owns.
+  It names its key file by path and holds no key.
 - The MIMOLETTE agents run programs that no repo here owns.
   These are `HomeKitMCP/Tunnel` in `~/Library/Application Support`, `~/.local/share/notes-mcp`, `~/.local/share/notes-mcp-gateway` and `/usr/local/libexec/tcc-launcher-notes-mcp`.
   They have no installer, so by the placement rule in `CLAUDE.md` the plist is tracked here.
-- `com.tilsit.mount-nas-media` runs `~/.local/bin/mount-nas-media.sh` on TILSIT. That script is a plain file there, not a link into any repo.
 
 Some plists are not tracked here, on purpose.
-An installer in another repo generates them.
-They are `com.smartwatermelon.claude-config-deploy`, `com.smartwatermelon.lock-sync`, `com.mac-dev-server.ssd-mount-notify`, the NOS and smartwatermelon runner agents, and `site-monitor-dispatch`.
+An installer in another repo generates and owns each one:
+
+- `com.<hostname>.mount-nas-media`: `smartwatermelon/mac-server-setup`.
+- `com.smartwatermelon.claude-config-deploy`: `smartwatermelon/claude-config`.
+- `com.smartwatermelon.lock-sync`: the lock-sync installer. The owner turned it off; see `smartwatermelon/lock-sync` issue 63.
+- The runner and site-monitor agents on MIMOLETTE: the `dev-env` installers.
+- `mac-dev-server.ssd-mount-notify`: `mac-dev-server-setup`.
 
 To add a host to a label:
 

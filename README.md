@@ -36,8 +36,6 @@ Internal repo; not intended for public consumption.
   - `LaunchAgents/com.andrewrich.updates.plist` runs `updates` from `~/.config/bash/functions.sh` daily at 03:55 and at load. The code is in the dotfiles repo. ASIAGO, on.
   - `LaunchAgents/com.asiago.claude-config-backup.plist` runs `claude-config-backup.sh` every 15 minutes. ASIAGO, on.
   - `LaunchAgents/com.andrewrich.openai-tunnel-filesystem.plist` keeps `~/.local/bin/openai-tunnel-client` (`openai-tunnel-client.sh`) running. ASIAGO, on.
-  - `LaunchAgents/com.andrewrich.openai-tunnel-instapaper.plist` keeps `openai-tunnel-instapaper.sh` running. ASIAGO, disabled.
-  - `LaunchAgents/com.andrewrich.openai-tunnel-notes.plist` keeps `~/.local/bin/openai-tunnel-notes` (`openai-tunnel-notes.sh`) running. ASIAGO, disabled.
   - `LaunchAgents/com.asiago.break-watcher.plist` keeps `break-watcher.sh` running. ASIAGO, disabled.
   - `LaunchAgents/com.asiago.disk-cleanup.plist` runs `disk-cleanup.sh` on Sundays at 04:00. ASIAGO, on.
   - `LaunchAgents/com.asiago.disk-space-alert.plist` runs `disk-space-alert.sh` daily at 09:00. ASIAGO, on.
@@ -46,7 +44,8 @@ Internal repo; not intended for public consumption.
   - `LaunchAgents/com.andrewrich.homekitmcp.stdio.plist` keeps `supergateway` running in front of `HomeKitMCP --headless` on 127.0.0.1:19242. It reads its key from a file. MIMOLETTE, on.
   - `LaunchAgents/com.andrewrich.notes-mcp.plist` keeps the `notes_mcp` server running on 127.0.0.1:18792. It starts through `/usr/local/libexec/tcc-launcher-notes-mcp`. MIMOLETTE, on.
   - `LaunchAgents/com.andrewrich.notes-mcp-gateway.plist` keeps `~/.local/share/notes-mcp-gateway/gateway.cjs` running under node. MIMOLETTE, on.
-  - `LaunchAgents/com.tilsit.mount-nas-media.plist` runs `~/.local/bin/mount-nas-media.sh` every 120 seconds and at load. TILSIT, on.
+  - `LaunchAgents/com.andrewrich.openai-tunnel-filesystem-mimolette.plist` keeps the OpenAI tunnel client for the filesystem MCP server running. It reads its key from a file. MIMOLETTE, on.
+  - Not tracked here, owned elsewhere: see `docs/launchagents-sync.md`.
 - Practice/standards reference: `CLAUDE.md` (same dir). Design docs:
   `docs/plans/`.
 

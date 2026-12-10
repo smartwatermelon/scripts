@@ -158,8 +158,7 @@ for script in *.sh; do shellcheck -S info "$script"; done
   removes a real file, refuses to run as root, and refuses `--install` from a
   worktree. The `LABEL_HOSTS` table at the top of the script says which hosts
   take each label. A plist with no entry is listed and skipped, so a new plist is
-  never loaded by accident. Jobs that are deliberately off (`break-watcher`,
-  `openai-tunnel-instapaper`, `openai-tunnel-notes`) are listed in `LABEL_OFF`:
+  never loaded by accident. A job that is deliberately off (`break-watcher`) is listed in `LABEL_OFF`:
   `--check` reports one that is loaded as drift, and `--install` never loads it. Details: `docs/launchagents-sync.md`.
 - Root LaunchDaemons are the exception to the symlink pattern. A plist in
   `/Library/LaunchDaemons/` must be a root-owned real file. Its tracked
