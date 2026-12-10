@@ -30,11 +30,23 @@ Internal repo; not intended for public consumption.
   A root LaunchDaemon cannot be a symlink into a user home. `LaunchDaemons/`
   holds tracked plists. An installer copies them.
   `thin-timemachine-snapshots-install.sh` is one, and it has `--uninstall`.
-- Four plists are linked by the script on ASIAGO today (issue 1):
-  - `LaunchAgents/com.andrewrich.tm-caffeinate.plist` runs `tm-caffeinate.sh` every 60 seconds and at load.
-  - `LaunchAgents/com.asiago.mount-smb-shares.plist` runs `~/.local/bin/smb-mount.sh`, a symlink to `smb-mount.sh`, every 150 seconds and at load.
-  - `LaunchAgents/com.andrewrich.updates.plist` runs `updates` from `~/.config/bash/functions.sh` daily at 03:55 and at load. The code is in the dotfiles repo.
-  - `LaunchAgents/com.asiago.claude-config-backup.plist` runs `claude-config-backup.sh` every 15 minutes.
+- Every tracked plist has a host entry in the script. Label, what it runs, schedule, host, state:
+  - `LaunchAgents/com.andrewrich.tm-caffeinate.plist` runs `tm-caffeinate.sh` every 60 seconds and at load. ASIAGO, on.
+  - `LaunchAgents/com.asiago.mount-smb-shares.plist` runs `~/.local/bin/smb-mount.sh`, a symlink to `smb-mount.sh`, every 150 seconds and at load. ASIAGO, on.
+  - `LaunchAgents/com.andrewrich.updates.plist` runs `updates` from `~/.config/bash/functions.sh` daily at 03:55 and at load. The code is in the dotfiles repo. ASIAGO, on.
+  - `LaunchAgents/com.asiago.claude-config-backup.plist` runs `claude-config-backup.sh` every 15 minutes. ASIAGO, on.
+  - `LaunchAgents/com.andrewrich.openai-tunnel-filesystem.plist` keeps `~/.local/bin/openai-tunnel-client` (`openai-tunnel-client.sh`) running. ASIAGO, on.
+  - `LaunchAgents/com.andrewrich.openai-tunnel-instapaper.plist` keeps `openai-tunnel-instapaper.sh` running. ASIAGO, disabled.
+  - `LaunchAgents/com.andrewrich.openai-tunnel-notes.plist` keeps `~/.local/bin/openai-tunnel-notes` (`openai-tunnel-notes.sh`) running. ASIAGO, disabled.
+  - `LaunchAgents/com.asiago.break-watcher.plist` keeps `break-watcher.sh` running. ASIAGO, disabled.
+  - `LaunchAgents/com.asiago.disk-cleanup.plist` runs `disk-cleanup.sh` on Sundays at 04:00. ASIAGO, on.
+  - `LaunchAgents/com.asiago.disk-space-alert.plist` runs `disk-space-alert.sh` daily at 09:00. ASIAGO, on.
+  - `LaunchAgents/com.asiago.docs-tidy.plist` runs `docs-tidy plan --notify` at 10:00 on Jan, Apr, Jul and Oct 1. ASIAGO, on.
+  - `LaunchAgents/com.andrewrich.homekitmcp.https.plist` keeps the HomeKitMCP `https-bridge.cjs` running under node. MIMOLETTE, on.
+  - `LaunchAgents/com.andrewrich.homekitmcp.stdio.plist` keeps `supergateway` running in front of `HomeKitMCP --headless` on 127.0.0.1:19242. It reads its key from a file. MIMOLETTE, on.
+  - `LaunchAgents/com.andrewrich.notes-mcp.plist` keeps the `notes_mcp` server running on 127.0.0.1:18792. It starts through `/usr/local/libexec/tcc-launcher-notes-mcp`. MIMOLETTE, on.
+  - `LaunchAgents/com.andrewrich.notes-mcp-gateway.plist` keeps `~/.local/share/notes-mcp-gateway/gateway.cjs` running under node. MIMOLETTE, on.
+  - `LaunchAgents/com.tilsit.mount-nas-media.plist` runs `~/.local/bin/mount-nas-media.sh` every 120 seconds and at load. TILSIT, on.
 - Practice/standards reference: `CLAUDE.md` (same dir). Design docs:
   `docs/plans/`.
 

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.andrewrich.homekitmcp.stdio</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/node</string>
+		<string>/Users/andrewrich/Library/Application Support/HomeKitMCP/Tunnel/node_modules/.bin/supergateway</string>
+		<string>--stdio</string>
+		<string>/Users/andrewrich/Applications/HomeKitMCP.app/Contents/MacOS/HomeKitMCP --headless</string>
+		<string>--outputTransport</string>
+		<string>streamableHttp</string>
+		<string>--stateful</string>
+		<string>--host</string>
+		<string>127.0.0.1</string>
+		<string>--port</string>
+		<string>19242</string>
+		<string>--apiKeyFile</string>
+		<string>/Users/andrewrich/Library/Application Support/HomeKitMCP/Tunnel/bridge-token</string>
+		<string>--logLevel</string>
+		<string>none</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/Users/andrewrich/Library/Application Support/HomeKitMCP/Tunnel/stdio.log</string>
+</dict>
+</plist>

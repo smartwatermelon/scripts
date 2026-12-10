@@ -67,20 +67,52 @@ The plist in the repo stays.
 ## Which hosts take which plist
 
 The `LABEL_HOSTS` table at the top of `launchagents-sync.sh` maps each label to short host names in upper case.
-All four mapped labels are ASIAGO only:
+Every tracked plist has an entry.
+The `LABEL_OFF` table lists the labels that are tracked but switched off on a host.
 
-| Label | Hosts |
-| --- | --- |
-| `com.asiago.claude-config-backup` | ASIAGO |
-| `com.andrewrich.tm-caffeinate` | ASIAGO |
-| `com.asiago.mount-smb-shares` | ASIAGO |
-| `com.andrewrich.updates` | ASIAGO |
+| Label | Hosts | State |
+| --- | --- | --- |
+| `com.asiago.claude-config-backup` | ASIAGO | on |
+| `com.andrewrich.tm-caffeinate` | ASIAGO | on |
+| `com.asiago.mount-smb-shares` | ASIAGO | on |
+| `com.andrewrich.updates` | ASIAGO | on |
+| `com.andrewrich.openai-tunnel-filesystem` | ASIAGO | on |
+| `com.andrewrich.openai-tunnel-instapaper` | ASIAGO | disabled |
+| `com.andrewrich.openai-tunnel-notes` | ASIAGO | disabled |
+| `com.asiago.break-watcher` | ASIAGO | disabled |
+| `com.asiago.disk-cleanup` | ASIAGO | on |
+| `com.asiago.disk-space-alert` | ASIAGO | on |
+| `com.asiago.docs-tidy` | ASIAGO | on |
+| `com.andrewrich.homekitmcp.https` | MIMOLETTE | on |
+| `com.andrewrich.homekitmcp.stdio` | MIMOLETTE | on |
+| `com.andrewrich.notes-mcp` | MIMOLETTE | on |
+| `com.andrewrich.notes-mcp-gateway` | MIMOLETTE | on |
+| `com.tilsit.mount-nas-media` | TILSIT | on |
 
-A plist with no entry is listed as `SKIP` and never touched.
-Today that is `break-watcher` (disabled on purpose), the `openai-tunnel-*` agents, `disk-cleanup`, `disk-space-alert` and `docs-tidy`.
-Some of those are loaded on ASIAGO and some are off.
-The script does not decide that for you.
-To manage one, add a table entry and run `--install` with its label.
+A disabled label stays in the repo but must not be loaded.
+On its host, `--check` prints `OFF` when the job is not loaded, and `DRIFT` when it is loaded.
+`--install` skips it, and `--install <label>` refuses it.
+`--uninstall` still works on it.
+Three labels are disabled.
+On ASIAGO, `launchctl print-disabled` lists each of them as disabled.
+`launchctl print` finds no loaded job for any of them.
+To switch one on, remove its `LABEL_OFF` entry, then run `--install <label>`.
+
+A plist with no `LABEL_HOSTS` entry is listed as `SKIP` and never touched.
+A test fails if a tracked plist has no entry.
+
+Dependencies on other paths, noted so a move is not a surprise:
+
+- `openai-tunnel-filesystem` and `openai-tunnel-notes` run `~/.local/bin/openai-tunnel-client` and `~/.local/bin/openai-tunnel-notes`, links to scripts in this repo.
+  `openai-tunnel-instapaper` runs `openai-tunnel-instapaper.sh` by its repo path.
+- The MIMOLETTE agents run programs that no repo here owns.
+  These are `HomeKitMCP/Tunnel` in `~/Library/Application Support`, `~/.local/share/notes-mcp`, `~/.local/share/notes-mcp-gateway` and `/usr/local/libexec/tcc-launcher-notes-mcp`.
+  They have no installer, so by the placement rule in `CLAUDE.md` the plist is tracked here.
+- `com.tilsit.mount-nas-media` runs `~/.local/bin/mount-nas-media.sh` on TILSIT. That script is a plain file there, not a link into any repo.
+
+Some plists are not tracked here, on purpose.
+An installer in another repo generates them.
+They are `com.smartwatermelon.claude-config-deploy`, `com.smartwatermelon.lock-sync`, `com.mac-dev-server.ssd-mount-notify`, the NOS and smartwatermelon runner agents, and `site-monitor-dispatch`.
 
 To add a host to a label:
 
