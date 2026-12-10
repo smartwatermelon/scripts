@@ -150,6 +150,12 @@ for script in *.sh; do shellcheck -S info "$script"; done
     `com.asiago.mount-smb-shares.plist`, `com.andrewrich.tm-caffeinate.plist`,
     and `com.andrewrich.updates.plist` live there.
 
+  Three of those plists are now also tracked in `LaunchAgents/` here:
+  `com.andrewrich.tm-caffeinate`, `com.asiago.mount-smb-shares` and
+  `com.andrewrich.updates`. The live symlinks still point at
+  `~/Developer/LaunchAgents/` until the next PR repoints them. After that
+  PR the old folder is retired and these three live only here.
+
   Never keep the same plist in two of these places. `com.asiago.mount-smb-shares.plist`
   was such a copy and was removed in favor of the `~/Developer/LaunchAgents/`
   original that the live symlink already pointed at.
