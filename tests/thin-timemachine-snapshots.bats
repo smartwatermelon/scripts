@@ -124,8 +124,8 @@ thin_calls() {
   p="${DEST_ROOT}/Library/LaunchDaemons/${LABEL}.plist"
   [ -f "${s}" ]
   [ -f "${p}" ]
-  [ "$(stat -f %Lp "${s}" 2>/dev/null || stat -c %a "${s}")" = 755 ]
-  [ "$(stat -f %Lp "${p}" 2>/dev/null || stat -c %a "${p}")" = 644 ]
+  [ "$(stat -c %a "${s}" 2>/dev/null || stat -f %Lp "${s}")" = 755 ]
+  [ "$(stat -c %a "${p}" 2>/dev/null || stat -f %Lp "${p}")" = 644 ]
   cmp -s "${s}" "${REPO_ROOT}/thin-timemachine-snapshots.sh"
   cmp -s "${p}" "${REPO_ROOT}/LaunchDaemons/${LABEL}.plist"
   grep -qxF "root:wheel ${s}" "${REC}/chown.log"
