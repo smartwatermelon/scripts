@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  tm-caffeinate LaunchAgent
+
+  Polls every 60 seconds to check if Time Machine is backing up.
+  If so, holds a caffeinate assertion to prevent sleep until the backup
+  completes.
+
+  Installation:
+    chmod 755 ~/Developer/scripts/tm-caffeinate.sh
+    cp com.andrewrich.tm-caffeinate.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.andrewrich.tm-caffeinate.plist
+
+  Uninstallation:
+    launchctl bootout gui/$(id -u)/com.andrewrich.tm-caffeinate
+    rm ~/Library/LaunchAgents/com.andrewrich.tm-caffeinate.plist
+
+  Author: Andrew Rich
+-->
+<dict>
+    <key>Label</key>
+    <string>com.andrewrich.tm-caffeinate</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/andrewrich/Developer/scripts/tm-caffeinate.sh</string>
+    </array>
+
+    <!-- Check every 60 seconds for an active backup -->
+    <key>StartInterval</key>
+    <integer>60</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Allow a long-running backup to complete (up to 24 hours) -->
+    <key>ExitTimeOut</key>
+    <integer>86400</integer>
+
+    <!-- Ensure caffeinate is killed if the agent is unloaded -->
+    <key>AbandonProcessGroup</key>
+    <false/>
+
+    <!-- tm-caffeinate.sh redirects its own stderr into this log (exec >>...2>&1),
+         so no separate StandardErrorPath is needed. -->
+    <key>StandardOutPath</key>
+    <string>/Users/andrewrich/.local/state/tm-caffeinate.log</string>
+</dict>
+</plist>

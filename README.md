@@ -30,6 +30,10 @@ Internal repo; not intended for public consumption.
   full placement rule. A root LaunchDaemon cannot be a symlink into a user
   home. `LaunchDaemons/` holds tracked plists. An installer copies them.
   `thin-timemachine-snapshots-install.sh` is one, and it has `--uninstall`.
+- Three plists moved here from `~/Developer/LaunchAgents/` (issue 1). The live symlinks on ASIAGO still point at the old folder until the next PR.
+  - `LaunchAgents/com.andrewrich.tm-caffeinate.plist` runs `tm-caffeinate.sh` every 60 seconds and at load. ASIAGO.
+  - `LaunchAgents/com.asiago.mount-smb-shares.plist` runs `~/.local/bin/smb-mount.sh`, a symlink to `smb-mount.sh`, every 150 seconds and at load. ASIAGO.
+  - `LaunchAgents/com.andrewrich.updates.plist` runs `updates` from `~/.config/bash/functions.sh` daily at 03:55 and at load. The code is in the dotfiles repo. ASIAGO.
 - Practice/standards reference: `CLAUDE.md` (same dir). Design docs:
   `docs/plans/`.
 
