@@ -79,10 +79,12 @@ EOF2
 
   A=com.andrewrich.tm-caffeinate # RunAtLoad true
   B=com.asiago.mount-smb-shares  # RunAtLoad false
-  U=com.asiago.disk-cleanup      # not in the host table
+  U=com.example.unmapped         # not in the host table
   make_plist "${A}" true
   make_plist "${B}" false
   make_plist "${U}" false
+  D=com.asiago.break-watcher # in the host table and tracked as disabled
+  make_plist "${D}" true
   SYNC="${REPO_ROOT}/launchagents-sync.sh"
 }
 
@@ -403,7 +405,7 @@ EOF2
   mkdir -p "${T}/bin"
   ln -s "${SYNC}" "${T}/bin/launchagents-sync.sh"
   run env -u REPO_DIR "${T}/bin/launchagents-sync.sh" --check
-  [[ "${output}" == *"SKIP   com.asiago.break-watcher: no host mapping"* ]]
+  [[ "${output}" == *"OFF    com.asiago.break-watcher: disabled on ASIAGO, not loaded"* ]]
 }
 
 @test "unknown option exits 2" {
@@ -414,4 +416,64 @@ EOF2
 @test "check: extra arguments are refused" {
   run "${SYNC}" --check "${A}"
   [ "${status}" -eq 2 ]
+}
+
+@test "check: a disabled plist that is not loaded is OFF and not drift" {
+  sync_label "${A}"
+  sync_label "${B}"
+  run "${SYNC}" --check
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"OFF    ${D}: disabled on ASIAGO, not loaded"* ]]
+}
+
+@test "check: a disabled plist that is loaded is drift" {
+  sync_label "${A}"
+  sync_label "${B}"
+  sync_label "${D}"
+  run "${SYNC}" --check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"DRIFT  ${D}: tracked as disabled on ASIAGO, but the job is loaded from ${REPO_DIR}/LaunchAgents/${D}.plist"* ]]
+}
+
+@test "check: a disabled plist needs no link" {
+  sync_label "${A}"
+  sync_label "${B}"
+  [ ! -e "${DEST_DIR}/${D}.plist" ]
+  run "${SYNC}" --check
+  [ "${status}" -eq 0 ]
+}
+
+@test "check: the OFF state is per host, so another host sees SKIP" {
+  export STUB_HOST=MIMOLETTE
+  run "${SYNC}" --check
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"SKIP   ${D}: hosts ASIAGO, this host is MIMOLETTE"* ]]
+}
+
+@test "install: a disabled plist is skipped and never linked or loaded" {
+  run "${SYNC}" --install
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"SKIP   ${D}: disabled on ASIAGO"* ]]
+  [ ! -e "${DEST_DIR}/${D}.plist" ]
+  [ ! -e "${REC}/loaded/${D}" ]
+}
+
+@test "install: naming a disabled label is refused" {
+  run "${SYNC}" --install "${D}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"is tracked as disabled on ASIAGO"* ]]
+  [ "$(count_calls '^ln |bootstrap')" -eq 0 ]
+}
+
+@test "host table: every OFF label also has a host entry" {
+  run bash -c 'src=$(cat "$1"); off=$(sed -n "/^declare -rA LABEL_OFF=(/,/^)/p" <<<"$src" | grep -o "com\.[A-Za-z0-9._-]*"); for l in $off; do sed -n "/^declare -rA LABEL_HOSTS=(/,/^)/p" <<<"$src" | grep -q "\[$l\]" || { echo "no host entry: $l"; exit 1; }; done; [ -n "$off" ]' _ "${SYNC}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "host table: every tracked plist in the repo has a host entry" {
+  local f label
+  for f in "${REPO_ROOT}"/LaunchAgents/*.plist; do
+    label="$(basename "${f}" .plist)"
+    grep -q "^  \[${label}\]=" "${REPO_ROOT}/launchagents-sync.sh" || { echo "no host entry: ${label}"; return 1; }
+  done
 }

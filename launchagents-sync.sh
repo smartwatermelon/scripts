@@ -4,7 +4,7 @@
 
 # Usage: launchagents-sync.sh [--check | --install [label...] | --uninstall label...]
 
-# --check (default): read-only drift report. Exit 0 when in sync, else 1.
+# --check (default): read-only drift report. Exit 0 when in sync, else 1. A disabled label is OFF when not loaded.
 
 # --install: link each plist not in sync, then reload its job.
 
@@ -53,6 +53,28 @@ declare -rA LABEL_HOSTS=(
   [com.andrewrich.tm-caffeinate]="ASIAGO"
   [com.asiago.mount-smb-shares]="ASIAGO"
   [com.andrewrich.updates]="ASIAGO"
+  [com.andrewrich.openai-tunnel-filesystem]="ASIAGO"
+  [com.andrewrich.openai-tunnel-instapaper]="ASIAGO"
+  [com.andrewrich.openai-tunnel-notes]="ASIAGO"
+  [com.asiago.break-watcher]="ASIAGO"
+  [com.asiago.disk-cleanup]="ASIAGO"
+  [com.asiago.disk-space-alert]="ASIAGO"
+  [com.asiago.docs-tidy]="ASIAGO"
+  [com.andrewrich.homekitmcp.https]="MIMOLETTE"
+  [com.andrewrich.homekitmcp.stdio]="MIMOLETTE"
+  [com.andrewrich.notes-mcp]="MIMOLETTE"
+  [com.andrewrich.notes-mcp-gateway]="MIMOLETTE"
+  [com.tilsit.mount-nas-media]="TILSIT"
+)
+
+# Tracked but switched off: the plist stays in the repo and must NOT be loaded on these hosts.
+
+# Each label here also needs a LABEL_HOSTS entry. --check reports a loaded job as drift. --install never loads it.
+
+declare -rA LABEL_OFF=(
+  [com.andrewrich.openai-tunnel-instapaper]="ASIAGO"
+  [com.andrewrich.openai-tunnel-notes]="ASIAGO"
+  [com.asiago.break-watcher]="ASIAGO"
 )
 
 die() {
@@ -109,6 +131,15 @@ readonly HOST_SHORT
 # True when the label has a host entry that names this host.
 applies_here() {
   local hosts="${LABEL_HOSTS[$1]:-}" h
+  for h in ${hosts}; do
+    [[ "$h" == "$HOST_SHORT" ]] && return 0
+  done
+  return 1
+}
+
+# True when the label is tracked as switched off on this host.
+off_here() {
+  local hosts="${LABEL_OFF[$1]:-}" h
   for h in ${hosts}; do
     [[ "$h" == "$HOST_SHORT" ]] && return 0
   done
@@ -205,6 +236,15 @@ do_check() {
       continue
     fi
     ((applicable += 1))
+    if off_here "$label"; then
+      if loaded_path "$label"; then
+        echo "DRIFT  ${label}: tracked as disabled on ${HOST_SHORT}, but the job is loaded from ${LOADED_PATH}"
+        ((drift += 1))
+      else
+        echo "OFF    ${label}: disabled on ${HOST_SHORT}, not loaded"
+      fi
+      continue
+    fi
     inspect "$label"
     if [[ "$STATE" == ok ]]; then
       echo "OK     ${label}"
@@ -273,6 +313,7 @@ do_install() {
       [[ -f "${SRC_DIR}/${label}.plist" ]] || die "no tracked plist for ${label}"
       [[ -n "${LABEL_HOSTS[$label]:-}" ]] || die "${label} has no host mapping in launchagents-sync.sh"
       applies_here "$label" || die "${label} does not apply to host ${HOST_SHORT} (hosts: ${LABEL_HOSTS[$label]})"
+      ! off_here "$label" || die "${label} is tracked as disabled on ${HOST_SHORT}; --install never loads it"
     done
     for label in "${LABELS[@]}"; do
       install_one "$label" || failed=1
@@ -284,6 +325,9 @@ do_install() {
         echo "SKIP   ${label}: no host mapping, not managed"
       elif ! applies_here "$label"; then
         echo "SKIP   ${label}: hosts ${LABEL_HOSTS[$label]}, this host is ${HOST_SHORT}"
+      elif off_here "$label"; then
+        ((applicable += 1))
+        echo "SKIP   ${label}: disabled on ${HOST_SHORT}, never loaded by --install"
       else
         ((applicable += 1))
         install_one "$label" || failed=1
