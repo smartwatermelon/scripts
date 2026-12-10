@@ -134,31 +134,32 @@ for script in *.sh; do shellcheck -S info "$script"; done
   done )
   ```
 
-- A plist's source of truth is the repo that owns the script it runs, so
-  plists are deliberately spread across repos rather than pooled in one
-  directory. Co-location is the point: a plist edited next to its script
-  cannot drift from it. Where a given plist belongs:
+- Every LaunchAgent plist that is tracked at all lives in `LaunchAgents/` here.
+  `launchagents-sync.sh` links each one into `~/Library/LaunchAgents/`. Where a
+  given plist belongs:
   - **Script lives in this repo** -> `LaunchAgents/` here.
     `com.asiago.break-watcher.plist` is here because `break-watcher.sh` is.
   - **Script lives in another repo that ships an installer** -> nowhere as a
     tracked file; its installer generates it. `com.smartwatermelon.lock-sync`
-    is written by `~/Developer/lock-sync/bin/install`. Do not add a copy here
-    or in `~/Developer/LaunchAgents/` -- that would create the drift the
-    generator exists to prevent.
-  - **Script lives outside any repo, or in a repo with no installer** ->
-    `~/Developer/LaunchAgents/`, symlinked into the active directory.
-    `com.asiago.mount-smb-shares.plist`, `com.andrewrich.tm-caffeinate.plist`,
-    and `com.andrewrich.updates.plist` live there.
+    is written by `~/Developer/lock-sync/bin/install`. Do not add a copy here.
+    That would create the drift the generator exists to prevent.
+  - **Script lives outside this repo, with no installer** -> `LaunchAgents/`
+    here too. `com.andrewrich.updates.plist` runs `updates` from the dotfiles
+    repo and lives here.
 
-  Three of those plists are now also tracked in `LaunchAgents/` here:
-  `com.andrewrich.tm-caffeinate`, `com.asiago.mount-smb-shares` and
-  `com.andrewrich.updates`. The live symlinks still point at
-  `~/Developer/LaunchAgents/` until the next PR repoints them. After that
-  PR the old folder is retired and these three live only here.
+  Never keep the same plist in two places. Do not create a second plist
+  folder outside a repo.
 
-  Never keep the same plist in two of these places. `com.asiago.mount-smb-shares.plist`
-  was such a copy and was removed in favor of the `~/Developer/LaunchAgents/`
-  original that the live symlink already pointed at.
+- `launchagents-sync.sh` is the one tool that links plists. `--check` is the
+  default and changes nothing: it reports each plist that applies to this host,
+  whether the link and the loaded job match the repo file, and links whose
+  target is gone. `--install [label...]` links and reloads. `--uninstall
+  label...` removes a link and boots the job out. It never overwrites or
+  removes a real file, refuses to run as root, and refuses `--install` from a
+  worktree. The `LABEL_HOSTS` table at the top of the script says which hosts
+  take each label. A plist with no entry is listed and skipped, so jobs that
+  are deliberately off (`break-watcher`, `openai-tunnel-*`) are never loaded by
+  it. Details: `docs/launchagents-sync.md`.
 - Root LaunchDaemons are the exception to the symlink pattern. A plist in
   `/Library/LaunchDaemons/` must be a root-owned real file. Its tracked
   source lives in `LaunchDaemons/`. `LaunchAgents/` holds user agents only.

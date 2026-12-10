@@ -24,16 +24,17 @@ Internal repo; not intended for public consumption.
   failing, so `allup` still passes on a machine that legitimately lacks one.
   A repo that fails its status check, switch, pull or branch restore makes
   the walker exit 1; a dirty repo is skipped and does not.
-- LaunchAgent plists for scripts in this repo live in `LaunchAgents/` here
-  and are symlinked into `~/Library/LaunchAgents/`. Plists for scripts
-  outside any repo live in `~/Developer/LaunchAgents/`. `CLAUDE.md` has the
-  full placement rule. A root LaunchDaemon cannot be a symlink into a user
-  home. `LaunchDaemons/` holds tracked plists. An installer copies them.
+- Every LaunchAgent plist lives in `LaunchAgents/` here.
+  `launchagents-sync.sh` links each one into `~/Library/LaunchAgents/` and
+  loads the job from there. `CLAUDE.md` has the full placement rule.
+  A root LaunchDaemon cannot be a symlink into a user home. `LaunchDaemons/`
+  holds tracked plists. An installer copies them.
   `thin-timemachine-snapshots-install.sh` is one, and it has `--uninstall`.
-- Three plists moved here from `~/Developer/LaunchAgents/` (issue 1). The live symlinks on ASIAGO still point at the old folder until the next PR.
-  - `LaunchAgents/com.andrewrich.tm-caffeinate.plist` runs `tm-caffeinate.sh` every 60 seconds and at load. ASIAGO.
-  - `LaunchAgents/com.asiago.mount-smb-shares.plist` runs `~/.local/bin/smb-mount.sh`, a symlink to `smb-mount.sh`, every 150 seconds and at load. ASIAGO.
-  - `LaunchAgents/com.andrewrich.updates.plist` runs `updates` from `~/.config/bash/functions.sh` daily at 03:55 and at load. The code is in the dotfiles repo. ASIAGO.
+- Four plists are linked by the script on ASIAGO today (issue 1):
+  - `LaunchAgents/com.andrewrich.tm-caffeinate.plist` runs `tm-caffeinate.sh` every 60 seconds and at load.
+  - `LaunchAgents/com.asiago.mount-smb-shares.plist` runs `~/.local/bin/smb-mount.sh`, a symlink to `smb-mount.sh`, every 150 seconds and at load.
+  - `LaunchAgents/com.andrewrich.updates.plist` runs `updates` from `~/.config/bash/functions.sh` daily at 03:55 and at load. The code is in the dotfiles repo.
+  - `LaunchAgents/com.asiago.claude-config-backup.plist` runs `claude-config-backup.sh` every 15 minutes.
 - Practice/standards reference: `CLAUDE.md` (same dir). Design docs:
   `docs/plans/`.
 
@@ -49,6 +50,7 @@ Internal repo; not intended for public consumption.
 | `disk-cleanup.sh` | Weekly cache cleanup for the data volume. It runs `npm cache clean --force`, `uv cache prune` and `xcrun simctl delete unavailable`. The simctl step runs under `timeout` (120 s) and skips if there is no `timeout` or `gtimeout`. The script deletes no path itself; each tool cleans its own cache. A missing tool is a logged skip. A failed step does not stop the others, but the run then exits 1. It logs free space before and after. Runs under `LaunchAgents/com.asiago.disk-cleanup.plist` (Sunday 04:00) and logs to `~/.local/state/disk-cleanup.out`. Design: [`docs/plans/2026-10-22-disk-space-automation.md`](docs/plans/2026-10-22-disk-space-automation.md). Tests in `tests/disk-cleanup.bats`. |
 | `disk-space-alert.sh` | Daily low-disk alert. If free space on `/System/Volumes/Data` is below 40 GiB (the first argument overrides it), it posts a macOS notification with `osascript`. It also posts one if it cannot read free space. It deletes nothing. `osascript` can exit 0 when the notification is not shown, so the log is the record. Runs under `LaunchAgents/com.asiago.disk-space-alert.plist` (daily 09:00) and logs to `~/.local/state/disk-space-alert.out`. Tests in `tests/disk-space-alert.bats`. |
 | `thin-timemachine-snapshots.sh` | Keeps free space on `/` at or above a target by thinning Time Machine local snapshots. Usage: `[--dry-run] [target_gib]`. The default is 50 GiB. It needs root and exits 1 if thinning fails. It runs as a root LaunchDaemon, installed by `thin-timemachine-snapshots-install.sh`. The daemon runs every 30 minutes and at load, and logs to `/var/log/thin-timemachine-snapshots.log`. Install, check and remove steps: [`docs/thin-timemachine-snapshots.md`](docs/thin-timemachine-snapshots.md). Tests in `tests/thin-timemachine-snapshots.bats` cover the script and the installer. |
+| `launchagents-sync.sh` | Links `LaunchAgents/*.plist` into `~/Library/LaunchAgents/` and loads each job from there. `--check` (the default) is a read-only drift report and exits 1 on drift. `--install [label...]` and `--uninstall label...` change links. Per-user only: it refuses root and never overwrites a real file. A host table in the script says which Macs take each label. Docs: [`docs/launchagents-sync.md`](docs/launchagents-sync.md). Tests in `tests/launchagents-sync.bats`. |
 | `tm-caffeinate.sh` | Keeps the machine awake while Time Machine is backing up. LaunchAgent-driven: re-execs under `caffeinate` and polls until the backup completes, then exits. |
 
 ### Development workflow
