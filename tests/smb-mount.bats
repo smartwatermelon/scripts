@@ -300,3 +300,66 @@ EOF
   [[ "${status}" -eq 0 ]]
   [[ "${output}" == "kc-fallback" ]]
 }
+
+# ─────────────────────────────────────────────────────────────────────────
+# mount_one reachability gate (TCP 445, not ICMP)
+# ─────────────────────────────────────────────────────────────────────────
+
+# Replace every state-changing or system-reading command with a recorder, so
+# no test in this block can reach a real mount, umount, osascript, rm, ln,
+# security or op. Calls land in CALLS_LOG; the probe binary is a stub too.
+_stub_everything() {
+  CALLS_LOG="${TMPDIR_T}/calls.log"
+  : >"${CALLS_LOG}"
+  mkdir -p "${TMPDIR_T}/bin"
+  cat >"${TMPDIR_T}/bin/nc" <<'EOF2'
+#!/usr/bin/env bash
+printf 'nc %s\n' "$*" >>"${CALLS_LOG}"
+[[ "${NC_STUB_RESULT:-0}" -eq 0 ]]
+EOF2
+  chmod +x "${TMPDIR_T}/bin/nc"
+  # op is a PATH stub, not a function: the script runs it under timeout.
+  cat >"${TMPDIR_T}/bin/op" <<'EOF3'
+#!/usr/bin/env bash
+printf 'op %s\n' "$*" >>"${CALLS_LOG}"
+EOF3
+  chmod +x "${TMPDIR_T}/bin/op"
+  export PATH="${TMPDIR_T}/bin:${PATH}"
+  export NC_BIN="${TMPDIR_T}/bin/nc" CALLS_LOG
+  mount() { :; }
+  umount() { printf 'umount %s\n' "$*" >>"${CALLS_LOG}"; }
+  osascript() { printf 'osascript %s\n' "$*" >>"${CALLS_LOG}"; }
+  rm() { printf 'rm %s\n' "$*" >>"${CALLS_LOG}"; }
+  ln() { printf 'ln %s\n' "$*" >>"${CALLS_LOG}"; }
+  security() { printf 'security %s\n' "$*" >>"${CALLS_LOG}"; }
+  mount_one_netauth() { printf 'mount_one_netauth %s\n' "$*" >>"${CALLS_LOG}"; }
+  mount_one_cred() { printf 'mount_one_cred %s\n' "$*" >>"${CALLS_LOG}"; }
+  export -f mount umount osascript rm ln security mount_one_netauth mount_one_cred
+}
+
+@test "mount_one: SMB port closed -> logs unreachable, fails, calls no mount command" {
+  _stub_everything
+  NC_STUB_RESULT=1 run --separate-stderr mount_one "mimolette.local" "" "extra-vieille/Workspaces" "${TMPDIR_T}/ws" "" ""
+  [[ "${status}" -eq 1 ]]
+  [[ "${stderr}" == *"unreachable (SMB port 445 closed or timed out): mimolette.local"* ]]
+  [[ "${stderr}" != *"ping"* ]]
+  grep -qx 'nc -z -G 2 mimolette.local 445' "${CALLS_LOG}"
+  ! grep -qv '^nc ' "${CALLS_LOG}"
+}
+
+@test "mount_one: SMB port open (ICMP irrelevant) -> proceeds to NetAuth mount" {
+  _stub_everything
+  NC_STUB_RESULT=0 run --separate-stderr mount_one "mimolette.local" "" "extra-vieille/Workspaces" "${TMPDIR_T}/ws" "" ""
+  [[ "${status}" -eq 0 ]]
+  [[ "${stderr}" != *"unreachable"* ]]
+  grep -qx "mount_one_netauth mimolette.local extra-vieille/Workspaces ${TMPDIR_T}/ws " "${CALLS_LOG}"
+  ! grep -q '^mount_one_cred' "${CALLS_LOG}"
+}
+
+@test "mount_one: SMB port open -> proceeds to credential mount for op/kc shares" {
+  _stub_everything
+  NC_STUB_RESULT=0 run --separate-stderr mount_one "romano.local" "dsadmin" "DSMedia/x" "${TMPDIR_T}/mp" "op://v/i/password" "svc"
+  [[ "${status}" -eq 0 ]]
+  grep -q '^mount_one_cred romano.local dsadmin DSMedia/x ' "${CALLS_LOG}"
+  ! grep -q '^mount_one_netauth' "${CALLS_LOG}"
+}

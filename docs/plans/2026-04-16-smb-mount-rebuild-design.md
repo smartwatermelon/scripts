@@ -71,7 +71,7 @@ Per-share steps, with mode-specific branches:
   - 1Password path: `mount` output contains `on <mount_point> (smbfs`.
   - NetAuth path: `<mount_point>` is a symlink, its target is a live smbfs mount, and that target matches the share's current `/Volumes/...` entry.
   - Match → log and skip.
-- **Step 1 — Reachability.** `ping -c 1 -W 2000 "$server"`. Failure → log and skip (no retry loop; `KeepAlive`+`StartInterval=150` handles retries at the LaunchAgent layer).
+- **Step 1 — Reachability.** `nc -z -G 2 "$server" 445` (TCP connect to the SMB port; ping is not used because a server firewall in stealth mode drops ICMP while SMB works). Failure → log and skip (no retry loop; `KeepAlive`+`StartInterval=150` handles retries at the LaunchAgent layer).
 - **Step 2a (1Password path) — Clean mount point.** If the path is a file (e.g., a stale alias), remove it. If it's an empty directory, leave it. If missing, `mkdir -p`. If it's currently a mount for a different URL, attempt `umount`.
 - **Step 2b (1Password path) — Fetch password.** `op read "$op_ref"`. Empty/failure → log and return non-zero for this share; continue to next.
 - **Step 2c (1Password path) — Mount + verify.** `mount_smbfs -N <url> <mount_point>`; re-check `mount` output.

@@ -13,6 +13,9 @@
 # 1Password values are synced into the keychain automatically on every
 # successful `op read` (1Password stays canonical).
 #
+# Reachability gate: a TCP connect to port 445 (not ping, which stealth-mode
+# firewalls drop). Override the probe binary with NC_BIN for tests.
+#
 # Alerts on persistent failure:
 #   - macOS notification banner (rate-limited; see _notify_user).
 #   - Persistent sentinel file: ~/.local/state/smb-mount-alert.txt
@@ -268,13 +271,17 @@ fetch_password() {
 # metacharacters (., +, [, etc.) don't broaden the match.
 is_mounted() {
   local mp="$1"
-  mount | grep -qF " on ${mp} (smbfs"
+  local out
+  out="$(mount)"
+  grep -qF " on ${mp} (smbfs" <<<"${out}"
 }
 
 # True if anything at all (any fstype) is currently mounted at $1.
 any_mount_at() {
   local mp="$1"
-  mount | grep -qF " on ${mp} ("
+  local out
+  out="$(mount)"
+  grep -qF " on ${mp} (" <<<"${out}"
 }
 
 # Find any smbfs mount whose source URL (after normalization) equals $1
@@ -468,6 +475,13 @@ sso_already_ok() {
   [[ "${existing}" == "${current}" ]]
 }
 
+# True if TCP 445 on $1 connects within 2 s (-G, macOS nc). Not ICMP:
+# stealth mode drops ping. NC_BIN lets tests stub it.
+smb_port_open() {
+  local server="$1"
+  "${NC_BIN:-/usr/bin/nc}" -z -G 2 "${server}" 445 >/dev/null 2>&1
+}
+
 mount_one() {
   local server="$1"
   local user="$2"
@@ -502,8 +516,8 @@ mount_one() {
     fi
   fi
 
-  if ! ping -c 1 -W 2000 "${server}" >/dev/null 2>&1; then
-    log "  unreachable (ping failed): ${server}"
+  if ! smb_port_open "${server}"; then
+    log "  unreachable (SMB port 445 closed or timed out): ${server}"
     return 1
   fi
 
