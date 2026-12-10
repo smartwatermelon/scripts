@@ -10,12 +10,12 @@
 
   Installation:
     chmod 755 ~/Developer/scripts/tm-caffeinate.sh
-    cp com.andrewrich.tm-caffeinate.plist ~/Library/LaunchAgents/
-    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.andrewrich.tm-caffeinate.plist
+    Run ~/Developer/scripts/launchagents-sync.sh with its install option and this label.
+    It links this file into ~/Library/LaunchAgents and loads the job.
 
   Uninstallation:
-    launchctl bootout gui/$(id -u)/com.andrewrich.tm-caffeinate
-    rm ~/Library/LaunchAgents/com.andrewrich.tm-caffeinate.plist
+    Run the same script with its uninstall option and this label.
+    See ~/Developer/scripts/docs/launchagents-sync.md.
 
   Author: Andrew Rich
 -->
