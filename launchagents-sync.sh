@@ -54,8 +54,6 @@ declare -rA LABEL_HOSTS=(
   [com.asiago.mount-smb-shares]="ASIAGO"
   [com.andrewrich.updates]="ASIAGO"
   [com.andrewrich.openai-tunnel-filesystem]="ASIAGO"
-  [com.andrewrich.openai-tunnel-instapaper]="ASIAGO"
-  [com.andrewrich.openai-tunnel-notes]="ASIAGO"
   [com.asiago.break-watcher]="ASIAGO"
   [com.asiago.disk-cleanup]="ASIAGO"
   [com.asiago.disk-space-alert]="ASIAGO"
@@ -64,7 +62,7 @@ declare -rA LABEL_HOSTS=(
   [com.andrewrich.homekitmcp.stdio]="MIMOLETTE"
   [com.andrewrich.notes-mcp]="MIMOLETTE"
   [com.andrewrich.notes-mcp-gateway]="MIMOLETTE"
-  [com.tilsit.mount-nas-media]="TILSIT"
+  [com.andrewrich.openai-tunnel-filesystem-mimolette]="MIMOLETTE"
 )
 
 # Tracked but switched off: the plist stays in the repo and must NOT be loaded on these hosts.
@@ -72,8 +70,6 @@ declare -rA LABEL_HOSTS=(
 # Each label here also needs a LABEL_HOSTS entry. --check reports a loaded job as drift. --install never loads it.
 
 declare -rA LABEL_OFF=(
-  [com.andrewrich.openai-tunnel-instapaper]="ASIAGO"
-  [com.andrewrich.openai-tunnel-notes]="ASIAGO"
   [com.asiago.break-watcher]="ASIAGO"
 )
 

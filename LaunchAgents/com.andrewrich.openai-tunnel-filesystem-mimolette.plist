@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.andrewrich.openai-tunnel-filesystem-mimolette</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/andrewrich/.local/share/filesystem-mimolette/tunnel-client</string>
+		<string>run</string>
+		<string>--control-plane.tunnel-id</string>
+		<string>tunnel_6b0f3ba75cb481919da4f50ff8ff7aa2</string>
+		<string>--control-plane.api-key</string>
+		<string>file:/Users/andrewrich/.local/share/filesystem-mimolette/openai-api-key</string>
+		<string>--health.listen-addr</string>
+		<string>127.0.0.1:0</string>
+		<string>--health.url-file</string>
+		<string>/Users/andrewrich/.local/share/filesystem-mimolette/health.url</string>
+		<string>--mcp.command</string>
+		<string>/opt/homebrew/bin/node /Users/andrewrich/.local/share/filesystem-mimolette/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js /Users/andrewrich/Documents/ChatGPT /Volumes/extra-vieille/Workspaces</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/andrewrich/.local/share/filesystem-mimolette/tunnel.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/andrewrich/.local/share/filesystem-mimolette/tunnel.log</string>
+	<key>WorkingDirectory</key>
+	<string>/Users/andrewrich/.local/share/filesystem-mimolette</string>
+</dict>
+</plist>
