@@ -153,6 +153,11 @@ for script in *.sh; do shellcheck -S info "$script"; done
   Never keep the same plist in two of these places. `com.asiago.mount-smb-shares.plist`
   was such a copy and was removed in favor of the `~/Developer/LaunchAgents/`
   original that the live symlink already pointed at.
+- Root LaunchDaemons are the exception to the symlink pattern. A plist in
+  `/Library/LaunchDaemons/` must be a root-owned real file. Its tracked
+  source lives in `LaunchDaemons/`. `LaunchAgents/` holds user agents only.
+  A tracked, idempotent installer with `--uninstall` copies the plist.
+  `thin-timemachine-snapshots-install.sh` is the example.
 - Scripts themselves should only live in `~/Developer/scripts/`
 
 ### External Dependencies

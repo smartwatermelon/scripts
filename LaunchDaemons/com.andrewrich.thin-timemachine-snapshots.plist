@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  thin-timemachine-snapshots LaunchDaemon
+
+  Maintains disk free space by thinning Time Machine local snapshots.
+  Uses Apple's tmutil thinlocalsnapshots API for safe, intelligent cleanup.
+
+  Installation: run `sudo bash thin-timemachine-snapshots-install.sh`
+  from the scripts repo. To remove it, run the same script with --uninstall.
+  The installer copies this file (a root LaunchDaemon cannot be a symlink
+  into a user home).
+
+  Manual test (with locking):
+    sudo lockf -s -t 0 /var/run/thin-timemachine-snapshots.lock /usr/local/sbin/thin-timemachine-snapshots.sh --dry-run 50
+
+  Author: Andrew Rich
+  License: MIT
+-->
+<dict>
+    <key>Label</key>
+    <string>com.andrewrich.thin-timemachine-snapshots</string>
+
+    <!-- lockf wraps the script to prevent concurrent execution -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/lockf</string>
+        <string>-s</string>
+        <string>-t</string>
+        <string>0</string>
+        <string>/var/run/thin-timemachine-snapshots.lock</string>
+        <string>/usr/local/sbin/thin-timemachine-snapshots.sh</string>
+        <string>50</string>
+    </array>
+
+    <!-- Run every 30 minutes (was weekly, Sunday 03:00, until 2026-12-10). -->
+    <!-- Time Machine takes local snapshots hourly, and on 2026-12-10 a disk -->
+    <!-- filled in a few hours, so a weekly run was far too slow. The script -->
+    <!-- exits at once when free space is at or above the target, so frequent -->
+    <!-- runs are cheap. If a run is still going when the next one starts, -->
+    <!-- lockf makes the new one exit instead of running twice. -->
+    <!-- RunAtLoad ensures it runs once after a reboot or daemon load. -->
+    <key>StartInterval</key>
+    <integer>1800</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Timeout after 1 hour if thinning hangs -->
+    <key>TimeOut</key>
+    <integer>3600</integer>
+
+    <!-- Ensure child processes are killed if daemon is stopped -->
+    <key>AbandonProcessGroup</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/var/log/thin-timemachine-snapshots.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/var/log/thin-timemachine-snapshots.log</string>
+</dict>
+</plist>

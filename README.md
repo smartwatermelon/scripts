@@ -27,7 +27,9 @@ Internal repo; not intended for public consumption.
 - LaunchAgent plists for scripts in this repo live in `LaunchAgents/` here
   and are symlinked into `~/Library/LaunchAgents/`. Plists for scripts
   outside any repo live in `~/Developer/LaunchAgents/`. `CLAUDE.md` has the
-  full placement rule.
+  full placement rule. A root LaunchDaemon cannot be a symlink into a user
+  home. `LaunchDaemons/` holds tracked plists. An installer copies them.
+  `thin-timemachine-snapshots-install.sh` is one, and it has `--uninstall`.
 - Practice/standards reference: `CLAUDE.md` (same dir). Design docs:
   `docs/plans/`.
 
@@ -42,6 +44,7 @@ Internal repo; not intended for public consumption.
 | `allup-fleet.sh` | Runs `allup` on every host from `local-macs` at once, one tmux pane per host via `ssh -t` — so each remote run stays interactive (casks, macOS updates, sudo prompts) and its output stays separate. `-d` starts without attaching; any other arguments replace `allup` as the remote command. Tests in `tests/allup-fleet.bats`. |
 | `disk-cleanup.sh` | Weekly cache cleanup for the data volume. It runs `npm cache clean --force`, `uv cache prune` and `xcrun simctl delete unavailable`. The simctl step runs under `timeout` (120 s) and skips if there is no `timeout` or `gtimeout`. The script deletes no path itself; each tool cleans its own cache. A missing tool is a logged skip. A failed step does not stop the others, but the run then exits 1. It logs free space before and after. Runs under `LaunchAgents/com.asiago.disk-cleanup.plist` (Sunday 04:00) and logs to `~/.local/state/disk-cleanup.out`. Design: [`docs/plans/2026-10-22-disk-space-automation.md`](docs/plans/2026-10-22-disk-space-automation.md). Tests in `tests/disk-cleanup.bats`. |
 | `disk-space-alert.sh` | Daily low-disk alert. If free space on `/System/Volumes/Data` is below 40 GiB (the first argument overrides it), it posts a macOS notification with `osascript`. It also posts one if it cannot read free space. It deletes nothing. `osascript` can exit 0 when the notification is not shown, so the log is the record. Runs under `LaunchAgents/com.asiago.disk-space-alert.plist` (daily 09:00) and logs to `~/.local/state/disk-space-alert.out`. Tests in `tests/disk-space-alert.bats`. |
+| `thin-timemachine-snapshots.sh` | Keeps free space on `/` at or above a target by thinning Time Machine local snapshots. Usage: `[--dry-run] [target_gib]`. The default is 50 GiB. It needs root and exits 1 if thinning fails. It runs as a root LaunchDaemon, installed by `thin-timemachine-snapshots-install.sh`. The daemon runs every 30 minutes and at load, and logs to `/var/log/thin-timemachine-snapshots.log`. Install, check and remove steps: [`docs/thin-timemachine-snapshots.md`](docs/thin-timemachine-snapshots.md). Tests in `tests/thin-timemachine-snapshots.bats` cover the script and the installer. |
 | `tm-caffeinate.sh` | Keeps the machine awake while Time Machine is backing up. LaunchAgent-driven: re-execs under `caffeinate` and polls until the backup completes, then exits. |
 
 ### Development workflow
@@ -95,6 +98,7 @@ Internal repo; not intended for public consumption.
 - `docs/plans/` — design docs and specs for non-trivial scripts.
 - `tests/` — `bats` test suites and fixtures (`ssh-wrapper.bats`).
 - `LaunchAgents/` — plists for scripts in this repo, symlinked into `~/Library/LaunchAgents/` (see `CLAUDE.md`).
+- `LaunchDaemons/`: plists for root daemons. An installer script copies them to `/Library/LaunchDaemons/`. Run it with sudo.
 - `.github/workflows/` — `bats.yml` (bats suites and shellcheck), `standards-check.yml`, `auto-tag.yml` (tags each push to main) and `dependabot-auto-merge.yml`. The scheduled ralph-burndown automation is no longer in operation.
 
 ## Standards
