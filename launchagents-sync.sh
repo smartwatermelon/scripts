@@ -30,7 +30,13 @@ ID_BIN="${ID_BIN:-/usr/bin/id}"
 HOSTNAME_BIN="${HOSTNAME_BIN:-/bin/hostname}"
 READLINK_BIN="${READLINK_BIN:-/usr/bin/readlink}"
 
-SCRIPT_DIR="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Follow a symlink to this script, so ~/.local/bin/launchagents-sync.sh still finds the repo.
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [[ -L "$SCRIPT_PATH" ]]; do
+  LINK_TARGET="$("$READLINK_BIN" "$SCRIPT_PATH")"
+  if [[ "$LINK_TARGET" == /* ]]; then SCRIPT_PATH="$LINK_TARGET"; else SCRIPT_PATH="${SCRIPT_PATH%/*}/${LINK_TARGET}"; fi
+done
+SCRIPT_DIR="$(CDPATH='' cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_DIR="${REPO_DIR:-${SCRIPT_DIR}}"
 DEST_DIR="${DEST_DIR:-${HOME}/Library/LaunchAgents}"
 readonly REPO_DIR DEST_DIR

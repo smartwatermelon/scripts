@@ -399,6 +399,13 @@ EOF2
   [ ! -s "${REC}/calls.log" ]
 }
 
+@test "run through a symlink, it still finds the repo it lives in" {
+  mkdir -p "${T}/bin"
+  ln -s "${SYNC}" "${T}/bin/launchagents-sync.sh"
+  run env -u REPO_DIR "${T}/bin/launchagents-sync.sh" --check
+  [[ "${output}" == *"SKIP   com.asiago.break-watcher: no host mapping"* ]]
+}
+
 @test "unknown option exits 2" {
   run "${SYNC}" --bogus
   [ "${status}" -eq 2 ]
