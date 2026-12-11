@@ -72,10 +72,15 @@ EOF2
 #!/usr/bin/env bash
 echo "${STUB_HOST:-ASiAGO}"
 EOF2
+  cat >"${STUBS}/sleep" <<'EOF2'
+#!/usr/bin/env bash
+echo "sleep $*" >>"${REC}/calls.log"
+EOF2
   chmod +x "${STUBS}"/*
 
   export LAUNCHCTL_BIN="${STUBS}/launchctl" LN_BIN="${STUBS}/ln" RM_BIN="${STUBS}/rm"
   export ID_BIN="${STUBS}/id" HOSTNAME_BIN="${STUBS}/hostname" MKDIR_BIN="${STUBS}/mkdir"
+  export SLEEP_BIN="${STUBS}/sleep"
 
   A=com.andrewrich.tm-caffeinate # RunAtLoad true
   B=com.asiago.mount-smb-shares  # RunAtLoad false
@@ -476,4 +481,88 @@ EOF2
     label="$(basename "${f}" .plist)"
     grep -q "^  \[${label}\]=" "${REPO_ROOT}/launchagents-sync.sh" || { echo "no host entry: ${label}"; return 1; }
   done
+}
+
+# Stub launchctl for the race: print reports a job as loaded for LINGER more calls
+# after bootout (STUB_LINGER=-1 means forever). bootstrap fails while FAILS > 0.
+race_stub() {
+  cat >"${STUBS}/launchctl" <<'EOF2'
+#!/usr/bin/env bash
+echo "launchctl $*" >>"${REC}/calls.log"
+case "$1" in
+  print)
+    f="${REC}/loaded/${2##*/}"
+    if [[ -f "${f}" ]]; then
+      printf '%s = {\n\tpath = %s\n}\n' "$2" "$(cat "${f}")"
+      exit 0
+    fi
+    n="$(cat "${REC}/linger" 2>/dev/null || echo 0)"
+    if [[ "${n}" -ne 0 ]]; then
+      [[ "${n}" -gt 0 ]] && echo $((n - 1)) >"${REC}/linger"
+      printf '%s = {\n\tpath = %s\n}\n' "$2" "${REC}/old"
+      exit 0
+    fi
+    exit 113
+    ;;
+  bootout)
+    unlink "${REC}/loaded/${2##*/}"
+    echo "${STUB_LINGER:-0}" >"${REC}/linger"
+    ;;
+  bootstrap)
+    n="$(cat "${REC}/fails" 2>/dev/null || echo 0)"
+    if [[ "${n}" -ne 0 ]]; then
+      [[ "${n}" -gt 0 ]] && echo $((n - 1)) >"${REC}/fails"
+      echo "Bootstrap failed: 5: Input/output error" >&2
+      exit 5
+    fi
+    base="${3##*/}"
+    printf '%s' "$3" >"${REC}/loaded/${base%.plist}"
+    ;;
+esac
+EOF2
+  chmod +x "${STUBS}/launchctl"
+  printf '%s' "${T}/old/${A}.plist" >"${REC}/loaded/${A}"
+  ln -s "${T}/old/${A}.plist" "${DEST_DIR}/${A}.plist"
+}
+
+@test "install: bootstrap waits until the booted-out job is gone" {
+  race_stub
+  STUB_LINGER=3 run "${SYNC}" --install "${A}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"DONE   ${A}"* ]]
+  [ "$(count_calls '^sleep 0.5')" -eq 3 ]
+  # After bootout: 3 prints see the job, the 4th sees it gone, and only then bootstrap runs.
+  mapfile -t seq < <(calls | sed -n '/^launchctl bootout/,/^launchctl bootstrap/p' | grep -E '^launchctl (print|bootstrap)' | cut -d' ' -f1-2)
+  [ "${#seq[@]}" -eq 5 ]
+  [ "${seq[4]}" = "launchctl bootstrap" ]
+  [ "$(count_calls bootstrap)" -eq 1 ]
+}
+
+@test "install: a job that never goes away fails and is never bootstrapped" {
+  race_stub
+  STUB_LINGER=-1 run "${SYNC}" --install "${A}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL   ${A}: the job is still loaded"* ]]
+  [[ "${output}" != *"DONE"* ]]
+  [ "$(count_calls bootstrap)" -eq 0 ]
+  [ "$(count_calls '^sleep 0.5')" -eq 20 ]
+}
+
+@test "install: a bootstrap that fails once is retried and succeeds" {
+  race_stub
+  echo 1 >"${REC}/fails"
+  run "${SYNC}" --install "${A}"
+  [ "${status}" -eq 0 ]
+  [ "$(count_calls bootstrap)" -eq 2 ]
+  [[ "${output}" == *"DONE   ${A}: linked and loaded"* ]]
+}
+
+@test "install: a bootstrap that always fails ends in FAIL, never DONE" {
+  race_stub
+  echo -1 >"${REC}/fails"
+  run "${SYNC}" --install "${A}"
+  [ "${status}" -eq 1 ]
+  [ "$(count_calls bootstrap)" -eq 3 ]
+  [[ "${output}" == *"FAIL   ${A}: bootstrap failed 3 times"* ]]
+  [[ "${output}" != *"DONE"* ]]
 }

@@ -43,9 +43,15 @@ For each plist that is not in sync, it does these steps in order:
 
 1. Refuse if the destination is a real file. Move that file aside by hand first.
 2. Warn if the plist has `RunAtLoad` true, because the job starts as soon as it loads.
-3. Boot the job out if it is loaded.
+3. Boot the job out if it is loaded, then poll `launchctl print` until the job is gone (up to 10 seconds).
+   If it is still there, the label fails and nothing is bootstrapped.
 4. Run `ln -sfn` to link the repo file into `~/Library/LaunchAgents/`.
-5. Bootstrap the job and check that launchd now reports the repo path.
+5. Bootstrap the job, retrying up to 3 times if it fails, and check that launchd now reports the repo path.
+   A failed bootstrap prints `FAIL` and never `DONE`.
+
+On MIMOLETTE the clone used for the links is `~/.local/share/scripts`, on the internal disk.
+`~/Developer` there is on an external disk, so a link into it can dangle at login.
+Update it with `git -C ~/.local/share/scripts pull`, then run `--install` from that clone.
 
 Run it from the primary checkout, not from a worktree.
 It refuses a worktree (a `.git` file, or a path under `.claude/worktrees`), because the links would break when the worktree is removed.
