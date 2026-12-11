@@ -12,7 +12,7 @@
 
 # Per-user agents only: it refuses root. A real file at a destination is never touched.
 
-# Test hooks: each command that reads or changes state is a *_BIN variable.
+# Test hooks: each command that reads or changes state, and sleep, is a *_BIN variable.
 
 # DEST_DIR and REPO_DIR move the two directories.
 
@@ -29,6 +29,9 @@ MKDIR_BIN="${MKDIR_BIN:-/bin/mkdir}"
 ID_BIN="${ID_BIN:-/usr/bin/id}"
 HOSTNAME_BIN="${HOSTNAME_BIN:-/bin/hostname}"
 READLINK_BIN="${READLINK_BIN:-/usr/bin/readlink}"
+SLEEP_BIN="${SLEEP_BIN:-/bin/sleep}"
+# Bound the waits: 20 polls of 0.5 s after bootout (10 s), 3 bootstrap tries 1 s apart.
+readonly UNLOAD_POLLS=20 BOOTSTRAP_TRIES=3
 
 # Follow a symlink to this script, so ~/.local/bin/launchagents-sync.sh still finds the repo.
 SCRIPT_PATH="${BASH_SOURCE[0]}"
@@ -264,6 +267,29 @@ do_check() {
   echo "All in sync."
 }
 
+# Wait until launchd no longer knows the job. bootout returns before the old job is gone.
+wait_unloaded() {
+  local n
+  for ((n = 0; n < UNLOAD_POLLS; n += 1)); do
+    "$LAUNCHCTL_BIN" print "${DOMAIN}/$1" >/dev/null 2>&1 || return 0
+    "$SLEEP_BIN" 0.5
+  done
+  ! "$LAUNCHCTL_BIN" print "${DOMAIN}/$1" >/dev/null 2>&1
+}
+
+# Bootstrap with a few bounded retries. A failed bootstrap must never reach a DONE line.
+bootstrap_with_retry() {
+  local n
+  for ((n = 1; n <= BOOTSTRAP_TRIES; n += 1)); do
+    "$LAUNCHCTL_BIN" bootstrap "$DOMAIN" "$1" && return 0
+    if [[ "$n" -lt "$BOOTSTRAP_TRIES" ]]; then
+      echo "       bootstrap try ${n} of ${BOOTSTRAP_TRIES} failed for $1, retrying"
+      "$SLEEP_BIN" 1
+    fi
+  done
+  return 1
+}
+
 install_one() {
   local label="$1" src="${SRC_DIR}/$1.plist" dest="${DEST_DIR}/$1.plist"
   [[ -f "$src" ]] || {
@@ -283,12 +309,22 @@ install_one() {
     echo "WARN   ${label}: RunAtLoad is true, so the job starts as soon as it loads"
   fi
   if loaded_path "$label"; then
-    "$LAUNCHCTL_BIN" bootout "${DOMAIN}/${label}"
+    if ! "$LAUNCHCTL_BIN" bootout "${DOMAIN}/${label}" && loaded_path "$label"; then
+      echo "FAIL   ${label}: bootout failed and the job is still loaded" >&2
+      return 1
+    fi
     echo "       booted out ${DOMAIN}/${label}"
+    if ! wait_unloaded "$label"; then
+      echo "FAIL   ${label}: the job is still loaded ${UNLOAD_POLLS} polls after bootout; not bootstrapping" >&2
+      return 1
+    fi
   fi
   "$LN_BIN" -sfn "$src" "$dest"
   echo "       linked ${dest} -> ${src}"
-  "$LAUNCHCTL_BIN" bootstrap "$DOMAIN" "$dest"
+  if ! bootstrap_with_retry "$dest"; then
+    echo "FAIL   ${label}: bootstrap failed ${BOOTSTRAP_TRIES} times" >&2
+    return 1
+  fi
   inspect "$label"
   if [[ "$STATE" != ok ]]; then
     echo "FAIL   ${label}: after bootstrap, ${REASON}" >&2
