@@ -138,7 +138,7 @@ for script in *.sh; do shellcheck -S info "$script"; done
   `launchagents-sync.sh` links each one into `~/Library/LaunchAgents/`. Where a
   given plist belongs:
   - **Script lives in this repo** -> `LaunchAgents/` here.
-    `com.asiago.break-watcher.plist` is here because `break-watcher.sh` is.
+    `com.asiago.disk-cleanup.plist` is here because `disk-cleanup.sh` is.
   - **Script lives in another repo that ships an installer** -> nowhere as a
     tracked file; its installer generates it. `com.smartwatermelon.lock-sync`
     is written by `~/Developer/lock-sync/bin/install`. Do not add a copy here.
@@ -158,7 +158,7 @@ for script in *.sh; do shellcheck -S info "$script"; done
   removes a real file, refuses to run as root, and refuses `--install` from a
   worktree. The `LABEL_HOSTS` table at the top of the script says which hosts
   take each label. A plist with no entry is listed and skipped, so a new plist is
-  never loaded by accident. A job that is deliberately off (`break-watcher`) is listed in `LABEL_OFF`:
+  never loaded by accident. A job that is deliberately off is listed in `LABEL_OFF`, which is empty now:
   `--check` reports one that is loaded as drift, and `--install` never loads it. Details: `docs/launchagents-sync.md`.
 - Root LaunchDaemons are the exception to the symlink pattern. A plist in
   `/Library/LaunchDaemons/` must be a root-owned real file. Its tracked
