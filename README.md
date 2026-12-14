@@ -36,7 +36,6 @@ Internal repo; not intended for public consumption.
   - `LaunchAgents/com.andrewrich.updates.plist` runs `updates` from `~/.config/bash/functions.sh` daily at 03:55 and at load. The code is in the dotfiles repo. ASIAGO, on.
   - `LaunchAgents/com.asiago.claude-config-backup.plist` runs `claude-config-backup.sh` every 15 minutes. ASIAGO, on.
   - `LaunchAgents/com.andrewrich.openai-tunnel-filesystem.plist` keeps `~/.local/bin/openai-tunnel-client` (`openai-tunnel-client.sh`) running. ASIAGO, on.
-  - `LaunchAgents/com.asiago.break-watcher.plist` keeps `break-watcher.sh` running. ASIAGO, disabled.
   - `LaunchAgents/com.asiago.disk-cleanup.plist` runs `disk-cleanup.sh` on Sundays at 04:00. ASIAGO, on.
   - `LaunchAgents/com.asiago.disk-space-alert.plist` runs `disk-space-alert.sh` daily at 09:00. ASIAGO, on.
   - `LaunchAgents/com.asiago.docs-tidy.plist` runs `docs-tidy plan --notify` at 10:00 on Jan, Apr, Jul and Oct 1. ASIAGO, on.
@@ -97,8 +96,6 @@ Internal repo; not intended for public consumption.
 | Script | Purpose |
 | --- | --- |
 | `sleepnow` | One-liner wrapper for `pmset sleepnow`. Immediate sleep. |
-| `break-watcher.sh` | Long-running work timer: polls `HIDIdleTime` and runs `break-prompt.sh` after 45 minutes of continuous activity. Idle time resets the accumulator. Runs under `LaunchAgents/com.asiago.break-watcher.plist`. |
-| `break-prompt.sh` | The break prompt itself: a modal, then a 3-minute countdown with a typed-reason bypass. No bypass sleeps the machine, so waking needs the password. Bypasses are logged to `~/.local/state/break-enforcer/dismissals.log`. Tests in `tests/break-prompt.bats`. |
 
 ### Scratch / practice
 

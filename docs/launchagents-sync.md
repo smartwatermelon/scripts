@@ -83,7 +83,6 @@ The `LABEL_OFF` table lists the labels that are tracked but switched off on a ho
 | `com.asiago.mount-smb-shares` | ASIAGO | on |
 | `com.andrewrich.updates` | ASIAGO | on |
 | `com.andrewrich.openai-tunnel-filesystem` | ASIAGO | on |
-| `com.asiago.break-watcher` | ASIAGO | disabled |
 | `com.asiago.disk-cleanup` | ASIAGO | on |
 | `com.asiago.disk-space-alert` | ASIAGO | on |
 | `com.asiago.docs-tidy` | ASIAGO | on |
@@ -97,10 +96,10 @@ A disabled label stays in the repo but must not be loaded.
 On its host, `--check` prints `OFF` when the job is not loaded, and `DRIFT` when it is loaded.
 `--install` skips it, and `--install <label>` refuses it.
 `--uninstall` still works on it.
-One label is disabled: `com.asiago.break-watcher`.
-On ASIAGO, `launchctl print-disabled` lists it as disabled.
-`launchctl print` finds no loaded job for it.
+No label is disabled now: `LABEL_OFF` is empty.
+To park one, keep its plist and its `LABEL_HOSTS` entry, add `[label]="HOST"` to `LABEL_OFF`, and run `--uninstall <label>` on that host.
 To switch one on, remove its `LABEL_OFF` entry, then run `--install <label>`.
+To drop one for good, delete the plist and both table entries.
 
 A plist with no `LABEL_HOSTS` entry is listed as `SKIP` and never touched.
 A test fails if a tracked plist has no entry.

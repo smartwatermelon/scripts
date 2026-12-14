@@ -88,9 +88,22 @@ EOF2
   make_plist "${A}" true
   make_plist "${B}" false
   make_plist "${U}" false
-  D=com.asiago.break-watcher # in the host table and tracked as disabled
+  # The real LABEL_OFF is empty, so the "off" tests run a copy of the script whose tables
+  # also hold this made-up label. The copy sits in REPO_DIR, so it finds the fixtures.
+  D=com.example.parked # in the host table and tracked as disabled, in the copy only
   make_plist "${D}" true
-  SYNC="${REPO_ROOT}/launchagents-sync.sh"
+  REAL_SYNC="${REPO_ROOT}/launchagents-sync.sh"
+  SYNC="${REPO_DIR}/launchagents-sync.sh"
+  patched_copy "${REAL_SYNC}" "${SYNC}" "${D}"
+}
+
+# patched_copy <script> <dest> <label>: copy the script and add <label> as ASIAGO to both tables.
+patched_copy() {
+  awk -v label="$3" '
+    { print }
+    /^declare -rA LABEL_(HOSTS|OFF)=\($/ { printf "  [%s]=\"ASIAGO\"\n", label }
+  ' "$1" >"$2"
+  chmod +x "$2"
 }
 
 make_plist() {
@@ -410,7 +423,7 @@ EOF2
   mkdir -p "${T}/bin"
   ln -s "${SYNC}" "${T}/bin/launchagents-sync.sh"
   run env -u REPO_DIR "${T}/bin/launchagents-sync.sh" --check
-  [[ "${output}" == *"OFF    com.asiago.break-watcher: disabled on ASIAGO, not loaded"* ]]
+  [[ "${output}" == *"OFF    ${D}: disabled on ASIAGO, not loaded"* ]]
 }
 
 @test "unknown option exits 2" {
@@ -470,9 +483,35 @@ EOF2
   [ "$(count_calls '^ln |bootstrap')" -eq 0 ]
 }
 
-@test "host table: every OFF label also has a host entry" {
-  run bash -c 'src=$(cat "$1"); off=$(sed -n "/^declare -rA LABEL_OFF=(/,/^)/p" <<<"$src" | grep -o "com\.[A-Za-z0-9._-]*"); for l in $off; do sed -n "/^declare -rA LABEL_HOSTS=(/,/^)/p" <<<"$src" | grep -q "\[$l\]" || { echo "no host entry: $l"; exit 1; }; done; [ -n "$off" ]' _ "${SYNC}"
+# Prints the labels in LABEL_OFF that have no LABEL_HOSTS entry in the script, one per line.
+off_labels_without_host() {
+  bash -c 'src=$(cat "$1"); off=$(sed -n "/^declare -rA LABEL_OFF=(/,/^)/p" <<<"$src" | grep -o "com\.[A-Za-z0-9._-]*"); for l in $off; do sed -n "/^declare -rA LABEL_HOSTS=(/,/^)/p" <<<"$src" | grep -q "\[$l\]" || echo "$l"; done' _ "$1"
+}
+
+@test "host table: every OFF label in the real script also has a host entry" {
+  # Passes with an empty list; the next two tests show the check can fail.
+  run off_labels_without_host "${REAL_SYNC}"
   [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+}
+
+@test "host table: the checker passes a fixture OFF label that has a host entry" {
+  grep -q "^  \[${D}\]=" "${SYNC}"
+  run off_labels_without_host "${SYNC}"
+  [ -z "${output}" ]
+}
+
+@test "host table: the checker flags a fixture OFF label with no host entry" {
+  awk -v label="${D}" '/^declare -rA LABEL_OFF=\($/ { print; printf "  [%s]=\"ASIAGO\"\n", label; next } { print }' "${REAL_SYNC}" >"${T}/nohost.sh"
+  run off_labels_without_host "${T}/nohost.sh"
+  [ "${output}" = "${D}" ]
+}
+
+@test "real script: the OFF list is empty and a plain check runs under set -u" {
+  [ -z "$(sed -n '/^declare -rA LABEL_OFF=(/,/^)/p' "${REAL_SYNC}" | grep -o 'com\.[A-Za-z0-9._-]*')" ]
+  run "${REAL_SYNC}" --check
+  [ "${status}" -ne 2 ]
+  [[ "${output}" != *"unbound variable"* ]]
 }
 
 @test "host table: every tracked plist in the repo has a host entry" {

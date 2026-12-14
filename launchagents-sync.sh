@@ -57,7 +57,6 @@ declare -rA LABEL_HOSTS=(
   [com.asiago.mount-smb-shares]="ASIAGO"
   [com.andrewrich.updates]="ASIAGO"
   [com.andrewrich.openai-tunnel-filesystem]="ASIAGO"
-  [com.asiago.break-watcher]="ASIAGO"
   [com.asiago.disk-cleanup]="ASIAGO"
   [com.asiago.disk-space-alert]="ASIAGO"
   [com.asiago.docs-tidy]="ASIAGO"
@@ -73,7 +72,6 @@ declare -rA LABEL_HOSTS=(
 # Each label here also needs a LABEL_HOSTS entry. --check reports a loaded job as drift. --install never loads it.
 
 declare -rA LABEL_OFF=(
-  [com.asiago.break-watcher]="ASIAGO"
 )
 
 die() {

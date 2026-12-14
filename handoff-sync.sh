@@ -69,7 +69,7 @@ function main() {
 }
 
 # Skip main when sourced (e.g., by bats tests loading function defs).
-# Mirrors the guard in break-watcher.sh.
+# Mirrors the guard in smb-mount.sh.
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   main "$@"
 fi
