@@ -560,13 +560,22 @@ _dir_has_files() {
   return 1
 }
 
-# netfs mode: mount at $mp via netfs-mount.swift. Deletes nothing.
-# An offline host returns 0; non-zero makes launchd re-run and alert.
+# Record a failed mount so the next runs back off; a failed touch only warns.
+_netfs_stamp_fail() {
+  if ! { mkdir -p "$(dirname "$1")" && touch "$1"; }; then
+    log "  WARNING: cannot write back-off stamp $1"
+  fi
+}
+
+# netfs mode: mount at $mp via netfs-mount.swift. Deletes only its own
+# back-off stamp. An offline host returns 0, so launchd does not alert.
 mount_one_netfs() {
   local server="$1" share_path="$2" mp="$3"
   local swift_bin="${SWIFT_BIN:-/usr/bin/swift}"
   local umount_bin="${UMOUNT_BIN:-/sbin/umount}"
   local helper="${NETFS_HELPER:-}"
+  local fail_stamp
+  fail_stamp="${NETFS_STATE_DIR:-${HOME}/.local/state}/smb-mount-netfs-fail-$(url_encode "${mp}")"
 
   # 1. Mounted: keep while the host answers, else force off. Runs first:
   #    a stat of a dead mount's root can stall.
@@ -575,7 +584,13 @@ mount_one_netfs() {
       log "  already mounted, skipping"
       return 0
     fi
-    log "  host gone (SMB port 445 closed); force-unmounting ${mp}"
+    # One missed probe on a busy host must not cut a share mid-copy.
+    sleep "${NETFS_REPROBE_SLEEP:-5}"
+    if smb_port_open "${server}"; then
+      log "  second probe answered; already mounted, skipping"
+      return 0
+    fi
+    log "  host gone (SMB port 445 closed twice); force-unmounting ${mp}"
     local umount_err
     if umount_err="$(timeout 10 "${umount_bin}" -f "${mp}" 2>&1)"; then
       log "  unmounted"
@@ -620,7 +635,15 @@ mount_one_netfs() {
     return 0
   fi
 
-  # 4. Not mounted, host online: mount.
+  # 4. Not mounted, host online: mount, unless a recent failure stamp says wait.
+  if [[ -e "${fail_stamp}" ]]; then
+    local age=$(($(date +%s) - $(_file_mtime "${fail_stamp}")))
+    local retry="${NETFS_RETRY_SECONDS:-900}"
+    if ((age < retry)); then
+      log "  backing off after a failed mount; $((retry - age))s left"
+      return 0
+    fi
+  fi
   if [[ -z "${helper}" ]]; then
     local dir
     if ! dir="$(_script_real_dir)"; then
@@ -644,12 +667,15 @@ mount_one_netfs() {
   local helper_err
   if ! helper_err="$(timeout 60 "${swift_bin}" "${helper}" "${helper_args[@]}" 2>&1)"; then
     log "  NetFS mount failed: ${helper_err}"
+    _netfs_stamp_fail "${fail_stamp}"
     return 1
   fi
   if ! is_mounted "${mp}"; then
     log "  verification failed: ${mp} not in mount table"
+    _netfs_stamp_fail "${fail_stamp}"
     return 1
   fi
+  rm -f -- "${fail_stamp}"
   log "  verified mounted"
   return 0
 }

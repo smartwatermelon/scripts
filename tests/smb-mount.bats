@@ -316,7 +316,14 @@ _stub_everything() {
   cat >"${TMPDIR_T}/bin/nc" <<'EOF2'
 #!/usr/bin/env bash
 printf 'nc %s\n' "$*" >>"${CALLS_LOG}"
-[[ "${NC_STUB_RESULT:-0}" -eq 0 ]]
+# Optional NC_STUB_SEQ file: one result per call, consumed first line first.
+if [[ -n "${NC_STUB_SEQ:-}" && -s "${NC_STUB_SEQ}" ]]; then
+  r="$(head -n1 "${NC_STUB_SEQ}")"
+  tail -n +2 "${NC_STUB_SEQ}" >"${NC_STUB_SEQ}.tmp" && mv "${NC_STUB_SEQ}.tmp" "${NC_STUB_SEQ}"
+  [[ "${r}" -eq 0 ]]
+else
+  [[ "${NC_STUB_RESULT:-0}" -eq 0 ]]
+fi
 EOF2
   chmod +x "${TMPDIR_T}/bin/nc"
   # op is a PATH stub, not a function: the script runs it under timeout.
@@ -406,6 +413,8 @@ EOF5
   export NETFS_HELPER="${TMPDIR_T}/netfs-mount.swift"
   export ALERT_FILE="${TMPDIR_T}/alert.txt" BANNER_COOLDOWN_FILE="${TMPDIR_T}/banner.ts"
   export NETFS_MP MOUNTED_FLAG
+  export NETFS_REPROBE_SLEEP=0 NETFS_STATE_DIR="${TMPDIR_T}/state"
+  NETFS_STAMP="${NETFS_STATE_DIR}/smb-mount-netfs-fail-$(url_encode "${NETFS_MP}")"
   _notify_user() { printf '_notify_user %s\n' "$*" >>"${CALLS_LOG}"; }
   export -f mount _notify_user
 }
@@ -469,7 +478,19 @@ DROP_URL_PATH='Andrew%20Rich%E2%80%99s%20Public%20Folder/Drop%20Box'
   run ! grep -q '^umount' "${CALLS_LOG}"
 }
 
-@test "netfs: mounted + port closed -> umount -f on the mount point, returns 0" {
+@test "netfs: mounted, first probe fails, second succeeds -> no umount, returns 0" {
+  _stub_netfs
+  mkdir -p "${NETFS_MP}"
+  touch "${MOUNTED_FLAG}"
+  printf '1\n0\n' >"${TMPDIR_T}/nc.seq"
+  NC_STUB_SEQ="${TMPDIR_T}/nc.seq" run --separate-stderr mount_one "tilsit.local" "" "${DROP_BOX_PATH}" "${NETFS_MP}" "" "" netfs
+  [[ "${status}" -eq 0 ]]
+  [[ "${stderr}" == *"second probe answered"* ]]
+  [[ "$(grep -c '^nc ' "${CALLS_LOG}")" -eq 2 ]]
+  run ! grep -q '^umount' "${CALLS_LOG}"
+}
+
+@test "netfs: mounted + both probes fail -> umount -f on the mount point, returns 0" {
   _stub_netfs
   mkdir -p "${NETFS_MP}"
   touch "${MOUNTED_FLAG}"
@@ -536,11 +557,39 @@ DROP_URL_PATH='Andrew%20Rich%E2%80%99s%20Public%20Folder/Drop%20Box'
   grep -qxF "swift [${NETFS_HELPER}] [--loopback] [smb://localhost/${DROP_URL_PATH}] [${NETFS_MP}]" "${CALLS_LOG}"
 }
 
-@test "netfs: helper fails -> returns 1" {
+@test "netfs: helper fails -> returns 1 and leaves the back-off stamp" {
   _stub_netfs
   SWIFT_STUB_RESULT=1 NC_STUB_RESULT=0 run --separate-stderr mount_one "tilsit.local" "" "${DROP_BOX_PATH}" "${NETFS_MP}" "" "" netfs
   [[ "${status}" -eq 1 ]]
   [[ "${stderr}" == *"NetFS mount failed: rc=-6600"* ]]
+  [[ -e "${NETFS_STAMP}" ]]
+  [[ "${NETFS_STAMP}" != */*/smb-mount-netfs-fail-*/* ]]
+}
+
+@test "netfs: fresh back-off stamp, host online, not mounted -> helper not called, returns 0" {
+  _stub_netfs
+  mkdir -p "${NETFS_STATE_DIR}"
+  touch "${NETFS_STAMP}"
+  NC_STUB_RESULT=0 run --separate-stderr mount_one "tilsit.local" "" "${DROP_BOX_PATH}" "${NETFS_MP}" "" "" netfs
+  [[ "${status}" -eq 0 ]]
+  [[ "${stderr}" == *"backing off after a failed mount"* ]]
+  run ! grep -q '^swift' "${CALLS_LOG}"
+}
+
+@test "netfs: back-off stamp older than NETFS_RETRY_SECONDS -> helper called" {
+  _stub_netfs
+  mkdir -p "${NETFS_STATE_DIR}"
+  touch -t 202001010000 "${NETFS_STAMP}"
+  NETFS_RETRY_SECONDS=900 NC_STUB_RESULT=0 run --separate-stderr mount_one "tilsit.local" "" "${DROP_BOX_PATH}" "${NETFS_MP}" "" "" netfs
+  [[ "${status}" -eq 0 ]]
+  grep -q '^swift' "${CALLS_LOG}"
+}
+
+@test "netfs: successful mount removes the back-off stamp" {
+  _stub_netfs
+  NC_STUB_RESULT=0 run --separate-stderr mount_one "tilsit.local" "" "${DROP_BOX_PATH}" "${NETFS_MP}" "" "" netfs
+  [[ "${status}" -eq 0 ]]
+  grep -qxF "rm -f -- ${NETFS_STAMP}" "${CALLS_LOG}"
 }
 
 @test "netfs: helper exits 0 but nothing mounted -> returns 1" {
