@@ -38,6 +38,8 @@ Each share picks its auth mode based on whether an `op_ref` is configured.
 
 The only CLI path that reaches the NetAuth stack is `osascript -e 'mount volume "smb://..."'`, which always mounts to `/Volumes/<share-basename>` (the command has no argument for a custom destination). To preserve the configured mount point for consumers, the script mounts via NetAuth and then maintains `~/workspaces` as a symlink pointing at the `/Volumes/…` path. This accepts a modest semantic shift (the configured path is a symlink, not a true mount point) in exchange for keeping automation.
 
+> **Note (2026-12-18):** `osascript` is not the only CLI path. The NetFS framework call `NetFSMountURLSync` with `kNetFSMountAtMountDirKey` also reaches the NetAuth stack, and it mounts at a chosen directory. The netfs mode of `smb-mount.sh` uses it through `netfs-mount.swift`.
+
 The script treats `op_ref == ""` as the NetAuth/SSO-mode signal, so future shares can be added in either mode by adjusting the configuration arrays.
 
 ## Mount strategy

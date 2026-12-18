@@ -12,7 +12,7 @@ This is a collection of macOS-specific utility scripts for system administration
 
 - **System Management**: `reset-tccd.sh` - macOS daemon management and privacy control
 - **Development Tools**: `git-status.sh`, `my-repos.sh`, `beacon-repos.sh`, `vim-setup.sh` - Development workflow utilities
-- **Network/Storage**: `smb-mount.sh` - File system management
+- **Network/Storage**: `smb-mount.sh` (with its helper `netfs-mount.swift`) - File system management
 - **Utilities**: `sleepnow`, `updates` - Simple system utilities
 
 ### Common Patterns
@@ -178,3 +178,4 @@ for script in *.sh; do shellcheck -S info "$script"; done
 - `git-status.sh`: Git repositories under `$HOME` with max depth 3
 - `reset-tccd.sh`: macOS privacy daemon management
 - `smb-mount.sh`: SMB server access, 1Password + NetAuth (Apple-ID SSO)
+- `netfs-mount.swift`: `/usr/bin/swift` (Xcode Command Line Tools); run by `smb-mount.sh` netfs mode

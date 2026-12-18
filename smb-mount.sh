@@ -4,6 +4,9 @@
 # Design: docs/plans/2026-04-16-smb-mount-rebuild-design.md
 # Keychain fallback addendum: docs/plans/2026-04-24-smb-mount-keychain-fallback.md
 #
+# Modes: credential (mount_smbfs), NetAuth (osascript + symlink), netfs
+# (netfs-mount.swift, direct mount). See README.md.
+#
 # Credential sources (in priority order):
 #   1. 1Password via `op read` — canonical; used when `op whoami` silent-succeeds.
 #   2. macOS login keychain via `security find-generic-password` — fallback
@@ -33,6 +36,7 @@ LOG_FILE="${HOME}/.local/state/com.asiago.mount-smb-shares.log"
 
 # Parallel arrays — each index defines one share.
 # Fields: server | user | share_path | mount_point | op_ref | kc_ref
+# Seventh field, mode: "netfs" = direct NetFS mount; "" = infer from the refs.
 # Credentials:
 #   op_ref  = "op://..."  → 1Password CLI reference (canonical source)
 #   kc_ref  = "<service>" → login keychain generic-password service name
@@ -46,30 +50,66 @@ LOG_FILE="${HOME}/.local/state/com.asiago.mount-smb-shares.log"
 #                mounts to /Volumes/<basename>. We then symlink mount_point
 #                → that /Volumes path so consumers still find the configured
 #                location.
+#
+# Drop Box shares mount at ~/Dock/Drop/<HOST>/Drop Box. The apostrophe is
+# U+2019, as macOS names the folder.
+DROP_BOX_PATH="Andrew Rich’s Public Folder/Drop Box"
 SHARE_SERVERS=(
   "romano.local"
   "mimolette.local"
+  "mimolette.local"
+  "tilsit.local"
+  "arich-mac.local"
+  "localhost"
 )
 SHARE_USERS=(
   "dsadmin"
+  ""
+  ""
+  ""
+  ""
   ""
 )
 SHARE_PATHS=(
   "DSMedia/Archives/ASIAGO/archives"
   "extra-vieille/Workspaces"
+  "${DROP_BOX_PATH}"
+  "${DROP_BOX_PATH}"
+  "${DROP_BOX_PATH}"
+  "${DROP_BOX_PATH}"
 )
 SHARE_MOUNTS=(
   "${HOME}/Downloads/archives"
   "${HOME}/workspaces"
+  "${HOME}/Dock/Drop/MIMOLETTE/Drop Box"
+  "${HOME}/Dock/Drop/TILSIT/Drop Box"
+  "${HOME}/Dock/Drop/ARICH-MAC/Drop Box"
+  "${HOME}/Dock/Drop/ASIAGO/Drop Box"
 )
 SHARE_OP_REFS=(
   # 1Password vault "Private", by ID so a rename cannot break it.
   "op://bg5mciyy25cearfepehuh6nwmi/Synology NAS - dsadmin/password"
   ""
+  ""
+  ""
+  ""
+  ""
 )
 SHARE_KC_REFS=(
   "smb-synology-dsadmin"
   ""
+  ""
+  ""
+  ""
+  ""
+)
+SHARE_MODES=(
+  ""
+  ""
+  "netfs"
+  "netfs"
+  "netfs"
+  "netfs"
 )
 
 log() {
@@ -482,6 +522,138 @@ smb_port_open() {
   "${NC_BIN:-/usr/bin/nc}" -z -G 2 "${server}" 445 >/dev/null 2>&1
 }
 
+# Directory that really holds this script; the LaunchAgent runs it through
+# a symlink. A readlink loop: older readlink lacks -f.
+_script_real_dir() {
+  local src="${BASH_SOURCE[0]}" dir target
+  while [[ -L "${src}" ]]; do
+    dir="$(cd -P "$(dirname "${src}")" && pwd)"
+    target="$(readlink "${src}")"
+    [[ "${target}" == /* ]] || target="${dir}/${target}"
+    src="${target}"
+  done
+  cd -P "$(dirname "${src}")" && pwd
+}
+
+# Build smb://<server>/<path> with each path component percent-encoded and
+# the "/" separators kept.
+netfs_url() {
+  local server="$1" share_path="$2"
+  local url="smb://${server}" part
+  local -a parts
+  IFS='/' read -r -a parts <<<"${share_path}"
+  for part in "${parts[@]}"; do
+    [[ -n "${part}" ]] || continue
+    url+="/$(url_encode "${part}")"
+  done
+  printf '%s' "${url}"
+}
+
+# True if directory $1 holds anything except .DS_Store.
+_dir_has_files() {
+  local entry
+  for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    [[ -e "${entry}" || -L "${entry}" ]] || continue
+    [[ "$(basename "${entry}")" == ".DS_Store" ]] && continue
+    return 0
+  done
+  return 1
+}
+
+# netfs mode: mount at $mp via netfs-mount.swift. Deletes nothing.
+# An offline host returns 0; non-zero makes launchd re-run and alert.
+mount_one_netfs() {
+  local server="$1" share_path="$2" mp="$3"
+  local swift_bin="${SWIFT_BIN:-/usr/bin/swift}"
+  local umount_bin="${UMOUNT_BIN:-/sbin/umount}"
+  local helper="${NETFS_HELPER:-}"
+
+  # 1. Mounted: keep while the host answers, else force off. Runs first:
+  #    a stat of a dead mount's root can stall.
+  if is_mounted "${mp}"; then
+    if smb_port_open "${server}"; then
+      log "  already mounted, skipping"
+      return 0
+    fi
+    log "  host gone (SMB port 445 closed); force-unmounting ${mp}"
+    local umount_err
+    if umount_err="$(timeout 10 "${umount_bin}" -f "${mp}" 2>&1)"; then
+      log "  unmounted"
+      return 0
+    fi
+    log "  ERROR: umount -f failed, dead mount remains: ${umount_err}"
+    _notify_user "SMB dead mount" "Could not unmount ${mp}; ${server} is offline"
+    return 1
+  fi
+
+  # 2. Placeholder: a read-only (555) directory, so nothing is dropped
+  #    into the local folder while the host is offline.
+  if [[ -L "${mp}" ]]; then
+    log "  ERROR: mount point is a symlink, not a directory: ${mp}"
+    return 1
+  fi
+  if [[ -e "${mp}" && ! -d "${mp}" ]]; then
+    log "  ERROR: mount point exists and is not a directory: ${mp}"
+    return 1
+  fi
+  if [[ ! -e "${mp}" ]]; then
+    log "  creating read-only placeholder: ${mp}"
+    if ! mkdir -p "${mp}"; then
+      log "  ERROR: could not create placeholder ${mp}"
+      return 1
+    fi
+  fi
+  # Local files are an error, online or not; they stay in place and movable.
+  if _dir_has_files "${mp}"; then
+    log "  ERROR: local files in placeholder; refusing to mount over them: ${mp}"
+    _notify_user "SMB mount blocked" "Local files in ${mp}; move them, then it will mount"
+    return 1
+  fi
+  if ! chmod 555 "${mp}"; then
+    log "  ERROR: could not make placeholder read-only: ${mp}"
+    return 1
+  fi
+
+  # 3. Not mounted, host offline: skip quietly (see the header comment).
+  if ! smb_port_open "${server}"; then
+    log "  offline, skipping: ${server}"
+    return 0
+  fi
+
+  # 4. Not mounted, host online: mount.
+  if [[ -z "${helper}" ]]; then
+    local dir
+    if ! dir="$(_script_real_dir)"; then
+      log "  ERROR: cannot find the directory of ${SCRIPT_NAME}"
+      return 1
+    fi
+    helper="${dir}/netfs-mount.swift"
+  fi
+  if [[ ! -f "${helper}" ]]; then
+    log "  ERROR: NetFS helper not found: ${helper}"
+    return 1
+  fi
+
+  local url
+  url="$(netfs_url "${server}" "${share_path}")"
+  local -a helper_args=()
+  [[ "${server}" == "localhost" ]] && helper_args+=("--loopback")
+  helper_args+=("${url}" "${mp}")
+
+  log "  mounting via NetFS: ${url}"
+  local helper_err
+  if ! helper_err="$(timeout 60 "${swift_bin}" "${helper}" "${helper_args[@]}" 2>&1)"; then
+    log "  NetFS mount failed: ${helper_err}"
+    return 1
+  fi
+  if ! is_mounted "${mp}"; then
+    log "  verification failed: ${mp} not in mount table"
+    return 1
+  fi
+  log "  verified mounted"
+  return 0
+}
+
 mount_one() {
   local server="$1"
   local user="$2"
@@ -489,6 +661,16 @@ mount_one() {
   local mp="$4"
   local op_ref="$5"
   local kc_ref="$6"
+  local mode="${7:-}"
+
+  if [[ "${mode}" == "netfs" ]]; then
+    log "Processing (NetFS) //${server}/${share_path} -> ${mp}"
+    mount_one_netfs "${server}" "${share_path}" "${mp}"
+    return
+  elif [[ -n "${mode}" ]]; then
+    log "ERROR: unknown mode '${mode}' for //${server}/${share_path}"
+    return 1
+  fi
 
   local auth_label
   if [[ -n "${op_ref}" && -n "${kc_ref}" ]]; then
@@ -544,7 +726,8 @@ main() {
       "${SHARE_PATHS[i]}" \
       "${SHARE_MOUNTS[i]}" \
       "${SHARE_OP_REFS[i]}" \
-      "${SHARE_KC_REFS[i]}"; then
+      "${SHARE_KC_REFS[i]}" \
+      "${SHARE_MODES[i]}"; then
       failures=$((failures + 1))
     fi
   done
@@ -553,7 +736,9 @@ main() {
     log "Finished with ${failures} failure(s)"
     return 1
   fi
-  log "Finished, all shares mounted"
+  # netfs shares of offline hosts count as success, so say "no failures",
+  # not "all mounted".
+  log "Finished, no failures"
   # Clear any stale sentinel + banner cooldown from a prior alert — all
   # shares are healthy now. Next failure (if any) fires a banner
   # immediately rather than waiting out the leftover cooldown.
