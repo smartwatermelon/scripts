@@ -82,6 +82,10 @@ Internal repo; not intended for public consumption.
 | `docs-tidy.py` | Quarterly `~/Documents` tidy, plan then approve. `plan` writes a plan to `~/.local/state/docs-tidy/`: archive items unchanged for four calendar years to Google Drive, de-duplicate `Documents - <HOST>` machine snapshots, stash duplicate files, and rename and tag credit reports. Nothing moves until `docs-tidy apply` (copy, verify MD5, delete; `--skip SECTION`). `show` prints the newest plan. Python, stdlib only. Runs under `LaunchAgents/com.asiago.docs-tidy.plist` (`plan --notify`, 10:00 on Jan/Apr/Jul/Oct 1). Design: [`docs/plans/2026-10-21-docs-tidy-design.md`](docs/plans/2026-10-21-docs-tidy-design.md). Tests in `tests/docs-tidy.bats`. |
 | `check-certs.sh` | Given a hostname list (defaults to `/tmp/dns-names.txt`), reports DNS resolution and HTTPS certificate validity for each. |
 
+CodeQL does not analyse the Swift helper, `netfs-mount.swift`, that `smb-mount.sh` runs. CodeQL must build Swift to scan it. A loose script has no Swift package or Xcode project to build.
+Code scanning default setup covers Actions and Python.
+If this repo gains buildable Swift (a `Package.swift` or an Xcode project), revisit Swift scanning.
+
 ### Credentials & automation
 
 | Script | Purpose |
